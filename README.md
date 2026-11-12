@@ -1,29 +1,35 @@
-# README #
+# Bao
 
-This README would normally document whatever steps are necessary to get your application up and running.
+Cross-platform mancala games — Bao (la Kujifunza, la Kiswahili), Kalah and Oware — with
+local play vs AI, pass-and-play, and online play with friends (Firebase).
 
-### What is this repository for? ###
+## Layout
 
-* Quick summary
-* Version
-* [Learn Markdown](https://bitbucket.org/tutorials/markdowndemo)
+| Path | What |
+|---|---|
+| `packages/engine` | Pure TypeScript rules engine shared by app, server and AI |
+| `packages/ai` | Bots: easy (random), medium (greedy), hard (alpha-beta) |
+| `apps/mobile` | Expo app for iOS / Android / web *(milestone M2)* |
+| `functions` | Firebase Cloud Functions: authoritative moves, matchmaking, invites *(M4)* |
+| `legacy/cocos` | Original 2017 Cocos Creator prototype, kept for reference |
 
-### How do I get set up? ###
+## Development
 
-* Summary of set up
-* Configuration
-* Dependencies
-* Database configuration
-* How to run tests
-* Deployment instructions
+```sh
+pnpm install
+pnpm test        # all package tests
+pnpm typecheck
+```
 
-### Contribution guidelines ###
+## Engine API
 
-* Writing tests
-* Code review
-* Other guidelines
+```ts
+import { getVariant } from '@bao/engine';
 
-### Who do I talk to? ###
+const v = getVariant('kalah');
+let s = v.initialState();
+const [move] = v.legalMoves(s);
+const { state, events } = v.applyMove(s, move!); // events drive UI animation
+```
 
-* Repo owner or admin
-* Other community or team contact
+States and moves are plain JSON, so the same code validates moves on the server.

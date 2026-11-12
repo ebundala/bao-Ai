@@ -1,0 +1,6 @@
+packages:
+  - "packages/*"
+  - "apps/*"
+  - "functions"
+allowBuilds:
+  esbuild: true

@@ -65,3 +65,11 @@ quick_gen_project_*_autogen.sh.meta
 #//////////////////////////
 
 .vscode/
+# Node / Expo / Firebase
+node_modules/
+dist/
+.expo/
+*.tsbuildinfo
+.firebase/
+firebase-debug.log
+.playwright-mcp/
