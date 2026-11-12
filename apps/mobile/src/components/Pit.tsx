@@ -1,6 +1,7 @@
 import { memo, useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
+import { useBoardColors } from '@/online/account';
 import { useTheme } from '@/theme';
 
 interface Props {
@@ -20,6 +21,7 @@ const MAX_DOTS = 12;
 
 function PitView({ count, size, legal, selected, active, captured, square, label, onPress }: Props) {
   const t = useTheme();
+  const b = useBoardColors();
   const scale = useSharedValue(1);
 
   useEffect(() => {
@@ -28,7 +30,7 @@ function PitView({ count, size, legal, selected, active, captured, square, label
 
   const anim = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
 
-  const ring = captured ? t.capture : active ? t.active : selected ? t.active : legal ? t.legal : t.pitRim;
+  const ring = captured ? t.capture : active ? t.active : selected ? t.active : legal ? t.legal : b.pitRim;
   const dot = Math.max(5, Math.round(size / 7));
   const shown = Math.min(count, MAX_DOTS);
 
@@ -46,7 +48,7 @@ function PitView({ count, size, legal, selected, active, captured, square, label
           anim,
           {
             borderRadius: square ? size * 0.18 : size / 2,
-            backgroundColor: t.pit,
+            backgroundColor: b.pit,
             borderColor: ring,
             borderWidth: legal || selected || active || captured ? 3 : 2,
           },
@@ -60,15 +62,15 @@ function PitView({ count, size, legal, selected, active, captured, square, label
                 width: dot,
                 height: dot,
                 borderRadius: dot / 2,
-                backgroundColor: t.seed,
-                borderColor: t.seedShade,
+                backgroundColor: b.seed,
+                borderColor: b.seedShade,
                 borderWidth: StyleSheet.hairlineWidth,
               }}
             />
           ))}
         </View>
         {count > 0 && (
-          <Text style={[styles.count, { color: t.seed, fontSize: Math.max(10, size / 5) }]}>{count}</Text>
+          <Text style={[styles.count, { color: b.seed, fontSize: Math.max(10, size / 5) }]}>{count}</Text>
         )}
       </Animated.View>
     </Pressable>

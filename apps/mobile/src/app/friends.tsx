@@ -1,5 +1,5 @@
 import type { VariantId } from '@bao/engine';
-import { router, Stack } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { VARIANTS, variantInfo } from '@/game/variants';
@@ -11,8 +11,12 @@ import { useTheme } from '@/theme';
 
 export default function FriendsScreen() {
   const t = useTheme();
-  const [variant, setVariant] = useState<VariantId>(VARIANTS[0]!.id);
-  const [code, setCode] = useState<string | null>(null);
+  // A challenge from the profile screen arrives with its invite already created.
+  const params = useLocalSearchParams<{ code?: string; variant?: string }>();
+  const [variant, setVariant] = useState<VariantId>(
+    VARIANTS.find((v) => v.id === params.variant)?.id ?? VARIANTS[0]!.id,
+  );
+  const [code, setCode] = useState<string | null>(params.code ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shared, setShared] = useState<string | null>(null);

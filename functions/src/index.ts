@@ -20,7 +20,31 @@ import {
   requestRematch as requestRematchLogic,
   resign as resignLogic,
 } from './logic';
-import { addToken, friendJoinedMessage, isExpoPushToken, rematchMessage, sendPush, yourTurnMessage } from './push';
+import {
+  Friend,
+  Profile,
+  VariantId,
+  Wallet,
+} from '@bao/engine';
+import {
+  buyTheme as buyThemeLogic,
+  claimDaily,
+  defaultProfile,
+  defaultWallet,
+  equipTheme as equipThemeLogic,
+  ratingOf,
+  settleGame,
+  validateName,
+} from './progress';
+import {
+  addToken,
+  challengeMessage,
+  friendJoinedMessage,
+  isExpoPushToken,
+  rematchMessage,
+  sendPush,
+  yourTurnMessage,
+} from './push';
 
 initializeApp();
 const db = getFirestore();
@@ -45,15 +69,61 @@ async function guard<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Load a game in a transaction, transform it, write it back. */
-async function updateGame(gameId: unknown, fn: (g: OnlineGame, tx: Transaction) => OnlineGame) {
+const profileRef = (uid: string) => db.collection('profiles').doc(uid);
+const walletRef = (uid: string) => db.collection('wallets').doc(uid);
+
+/** Read a profile inside a transaction, falling back to a fresh default. */
+async function readProfile(tx: Transaction, uid: string): Promise<Profile> {
+  const snap = await tx.get(profileRef(uid));
+  return snap.exists ? (snap.data() as Profile) : defaultProfile(uid, Date.now());
+}
+
+async function readWallet(tx: Transaction, uid: string): Promise<Wallet> {
+  const snap = await tx.get(walletRef(uid));
+  return snap.exists ? (snap.data() as Wallet) : defaultWallet();
+}
+
+/**
+ * A new game with both players' names and ratings filled in.
+ * Reads profiles, so call it before any writes in the transaction.
+ */
+async function seatedGame(tx: Transaction, variant: VariantId, a: string, b: string, now: number, random?: () => number) {
+  const game = newGame(variant, a, b, now, random);
+  const [p0, p1] = await Promise.all(game.players.map((uid) => readProfile(tx, uid)));
+  return {
+    ...game,
+    names: [p0!.name, p1!.name] as [string, string],
+    ratings: [ratingOf(p0!, variant), ratingOf(p1!, variant)] as [number, number],
+  };
+}
+
+/**
+ * Load a game in a transaction, transform it, write it back. When the change
+ * ends the game, ratings, stats and coins are settled in the same transaction.
+ */
+async function updateGame(gameId: unknown, fn: (g: OnlineGame) => OnlineGame) {
   if (typeof gameId !== 'string' || !gameId) throw new HttpsError('invalid-argument', 'gameId is required');
   const ref = db.collection('games').doc(gameId);
   const { before, next } = await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new GameError('not-found', 'No such game');
     const before = snap.data() as OnlineGame;
-    const next = fn(before, tx);
+    let next = fn(before);
+    if (before.status === 'active' && next.status === 'finished') {
+      // All reads must come before the first write.
+      const [p0, p1, w0, w1] = await Promise.all([
+        readProfile(tx, next.players[0]),
+        readProfile(tx, next.players[1]),
+        readWallet(tx, next.players[0]),
+        readWallet(tx, next.players[1]),
+      ]);
+      const settled = settleGame(next, [p0, p1]);
+      next = { ...next, ratingDelta: settled.ratingDelta };
+      tx.set(profileRef(next.players[0]), settled.profiles[0]);
+      tx.set(profileRef(next.players[1]), settled.profiles[1]);
+      tx.set(walletRef(next.players[0]), { ...w0, coins: w0.coins + settled.coins[0] });
+      tx.set(walletRef(next.players[1]), { ...w1, coins: w1.coins + settled.coins[1] });
+    }
     tx.set(ref, next);
     return { before, next };
   });
@@ -123,7 +193,8 @@ export const joinQueue = onCall({ region: REGION }, (req) =>
         return { waiting: true as const, since: now };
       }
       const gameRef = db.collection('games').doc();
-      tx.set(gameRef, newGame(variant, outcome.opponent, uid, now));
+      const game = await seatedGame(tx, variant, outcome.opponent, uid, now);
+      tx.set(gameRef, game);
       tx.delete(queueRef);
       tx.set(db.collection('tickets').doc(outcome.opponent), { variant, gameId: gameRef.id, since: now });
       tx.delete(db.collection('tickets').doc(uid));
@@ -181,7 +252,7 @@ export const joinInvite = onCall({ region: REGION }, (req) =>
       const snap = await tx.get(ref);
       const invite = checkJoin(snap.exists ? (snap.data() as Invite) : null, uid, now);
       const gameRef = db.collection('games').doc();
-      tx.set(gameRef, newGame(invite.variant, invite.host, uid, now));
+      tx.set(gameRef, await seatedGame(tx, invite.variant, invite.host, uid, now));
       tx.update(ref, { gameId: gameRef.id });
       return { gameId: gameRef.id, invite };
     });
@@ -220,9 +291,11 @@ export const requestRematch = onCall({ region: REGION }, (req) =>
         return { started: false as const, opponent: outcome.game.players.find((p) => p !== uid)! };
       }
       const nextRef = db.collection('games').doc();
-      tx.set(nextRef, outcome.next);
+      // Swap seats: the previous North moves first.
+      const fresh = await seatedGame(tx, outcome.next.variant, outcome.next.players[0], outcome.next.players[1], Date.now(), () => 0);
+      tx.set(nextRef, fresh);
       tx.set(ref, { ...outcome.game, rematchGameId: nextRef.id });
-      return { started: true as const, gameId: nextRef.id, next: outcome.next };
+      return { started: true as const, gameId: nextRef.id, next: fresh };
     });
     if (out.started) {
       const first = out.next.players[0];
@@ -259,11 +332,113 @@ export const sweepTimeouts = onSchedule({ schedule: 'every 1 minutes', region: R
     .get();
   await Promise.all(
     overdue.docs.map((d) =>
-      db.runTransaction(async (tx) => {
-        const snap = await tx.get(d.ref);
-        const g = snap.data() as OnlineGame | undefined;
-        if (g && g.status === 'active' && g.turnDeadline < Date.now()) tx.set(d.ref, claimTimeoutLogic(g, Date.now()));
-      }),
+      updateGame(d.id, (g) => (g.status === 'active' && g.turnDeadline < Date.now() ? claimTimeoutLogic(g, Date.now()) : g)).catch(
+        (e) => console.warn('sweep failed', d.id, e),
+      ),
     ),
   );
 });
+
+/** Pick a display name (shown to opponents and on leaderboards). */
+export const setName = onCall({ region: REGION }, (req) =>
+  guard(async () => {
+    const uid = uidOf(req);
+    const name = validateName((req.data ?? {}).name);
+    await db.runTransaction(async (tx) => {
+      const profile = await readProfile(tx, uid);
+      tx.set(profileRef(uid), { ...profile, name });
+    });
+    return { name };
+  }),
+);
+
+/** Free coins once per (UTC) day. */
+export const claimDailyBonus = onCall({ region: REGION }, (req) =>
+  guard(async () => {
+    const uid = uidOf(req);
+    return db.runTransaction(async (tx) => {
+      const wallet = claimDaily(await readWallet(tx, uid), Date.now());
+      tx.set(walletRef(uid), wallet);
+      return { coins: wallet.coins };
+    });
+  }),
+);
+
+export const buyTheme = onCall({ region: REGION }, (req) =>
+  guard(async () => {
+    const uid = uidOf(req);
+    return db.runTransaction(async (tx) => {
+      const wallet = buyThemeLogic(await readWallet(tx, uid), (req.data ?? {}).theme);
+      tx.set(walletRef(uid), wallet);
+      return { coins: wallet.coins, equipped: wallet.equipped };
+    });
+  }),
+);
+
+export const equipTheme = onCall({ region: REGION }, (req) =>
+  guard(async () => {
+    const uid = uidOf(req);
+    return db.runTransaction(async (tx) => {
+      const wallet = equipThemeLogic(await readWallet(tx, uid), (req.data ?? {}).theme);
+      tx.set(walletRef(uid), wallet);
+      return { equipped: wallet.equipped };
+    });
+  }),
+);
+
+const friendRef = (uid: string, friend: string) => db.collection('friends').doc(uid).collection('list').doc(friend);
+
+/** Add the opponent from a game you played to your friends. */
+export const addFriend = onCall({ region: REGION }, (req) =>
+  guard(async () => {
+    const uid = uidOf(req);
+    const gameId = (req.data ?? {}).gameId;
+    if (typeof gameId !== 'string' || !gameId) throw new HttpsError('invalid-argument', 'gameId is required');
+    const snap = await db.collection('games').doc(gameId).get();
+    const game = snap.data() as OnlineGame | undefined;
+    if (!game || !game.players.includes(uid)) throw new HttpsError('permission-denied', 'You can only add players you have played');
+    const other = game.players.find((p) => p !== uid)!;
+    const profile = await db.runTransaction((tx) => readProfile(tx, other));
+    const friend: Friend = { uid: other, name: profile.name, since: Date.now() };
+    await friendRef(uid, other).set(friend);
+    return friend;
+  }),
+);
+
+export const removeFriend = onCall({ region: REGION }, (req) =>
+  guard(async () => {
+    const uid = uidOf(req);
+    const other = (req.data ?? {}).uid;
+    if (typeof other !== 'string' || !other) throw new HttpsError('invalid-argument', 'uid is required');
+    await friendRef(uid, other).delete();
+    return { ok: true };
+  }),
+);
+
+/** Invite a friend directly: creates an invite and notifies them. */
+export const challengeFriend = onCall({ region: REGION }, (req) =>
+  guard(async () => {
+    const uid = uidOf(req);
+    const { uid: other, variant } = (req.data ?? {}) as Record<string, unknown>;
+    if (typeof other !== 'string' || !other) throw new HttpsError('invalid-argument', 'uid is required');
+    if (!isVariant(variant)) throw new HttpsError('invalid-argument', 'Unknown variant');
+    if (!(await friendRef(uid, other).get()).exists) throw new HttpsError('permission-denied', 'Add them as a friend first');
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const code = makeInviteCode();
+      const ref = db.collection('invites').doc(code);
+      const created = await db.runTransaction(async (tx) => {
+        const now = Date.now();
+        const snap = await tx.get(ref);
+        const me = await readProfile(tx, uid);
+        if (!inviteCodeFree(snap.exists ? (snap.data() as Invite) : null, now)) return null;
+        tx.set(ref, newInvite(code, variant, uid, now));
+        return { code, name: me.name };
+      });
+      if (created) {
+        await sendPush(challengeMessage(await tokensOf(other), created.code, created.name, variant));
+        return { code: created.code };
+      }
+    }
+    throw new HttpsError('resource-exhausted', 'Could not create an invite, please try again');
+  }),
+);

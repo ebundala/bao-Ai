@@ -13,8 +13,8 @@ Notifications.setNotificationHandler({
 
 function open(notification: Notifications.Notification) {
   const url = notification.request.content.data?.url;
-  // Only follow links to our own game screens.
-  if (typeof url === 'string' && url.startsWith('/online/')) router.push(url as `/online/${string}`);
+  // Only follow links to our own game and invite screens.
+  if (typeof url === 'string' && /^\/(online|join)\/[A-Za-z0-9]+$/.test(url)) router.push(url as `/online/${string}`);
   Notifications.clearLastNotificationResponse();
 }
 

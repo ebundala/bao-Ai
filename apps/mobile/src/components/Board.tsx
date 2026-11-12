@@ -2,7 +2,7 @@ import { Variant } from '@bao/engine';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import type { Frame } from '@/game/playback';
 import type { VariantInfo } from '@/game/variants';
-import { useTheme } from '@/theme';
+import { useBoardColors } from '@/online/account';
 import { Pit } from './Pit';
 
 interface Props {
@@ -22,7 +22,7 @@ const BOARD_PADDING = 10;
 const MAX_BOARD = 760;
 
 export function Board({ info, variant, frame, legalPits, selectedPit, squarePits, flip, onPitPress }: Props) {
-  const t = useTheme();
+  const t = useBoardColors();
   const { width } = useWindowDimensions();
   const cols = info.rows[0]!.length + (info.stores ? 2 : 0);
   // Board padding + border, and store margins.

@@ -57,3 +57,13 @@ export async function sendPush(message: PushMessage | null): Promise<void> {
     console.warn('push failed', e);
   }
 }
+
+export function challengeMessage(tokens: string[], code: string, from: string, variant: VariantId): PushMessage {
+  return {
+    to: tokens,
+    title: title(variant),
+    body: `${from} challenges you to a game!`,
+    sound: 'default',
+    data: { url: `/join/${code}` },
+  };
+}

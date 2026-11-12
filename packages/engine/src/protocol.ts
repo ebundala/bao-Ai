@@ -28,6 +28,12 @@ export interface OnlineGame {
   rematchBy?: string[];
   /** Set once both players asked: the new game's id. */
   rematchGameId?: string | null;
+  /** Display names at the time the game started, [South, North]. */
+  names?: [string, string];
+  /** Ratings before the game, [South, North]. */
+  ratings?: [number, number];
+  /** Rating change applied when the game ended, [South, North]. */
+  ratingDelta?: [number, number] | null;
 }
 
 /** Document stored at queues/{variant}: at most one waiting player. */
@@ -54,3 +60,45 @@ export interface Invite {
   /** Set when the friend joins. */
   gameId: string | null;
 }
+
+export const START_RATING = 1200;
+
+/** Document at profiles/{uid}: public to signed-in players. */
+export interface Profile {
+  name: string;
+  /** Elo per variant; absent until the first rated game. */
+  ratings: Partial<Record<VariantId, number>>;
+  stats: Partial<Record<VariantId, { played: number; won: number; drawn: number }>>;
+  createdAt: number;
+}
+
+/** Document at wallets/{uid}: only its owner can read it. */
+export interface Wallet {
+  coins: number;
+  owned: ThemeId[];
+  equipped: ThemeId;
+  /** Epoch ms of the last daily bonus. */
+  lastDaily: number;
+}
+
+/** Document at friends/{uid}/list/{friendUid}. */
+export interface Friend {
+  uid: string;
+  name: string;
+  since: number;
+}
+
+/** Board themes sold for coins. Colors live in the app; prices here so the server can check them. */
+export const THEMES = {
+  classic: { name: 'Classic', price: 0 },
+  savanna: { name: 'Savanna', price: 300 },
+  ebony: { name: 'Ebony', price: 500 },
+  ocean: { name: 'Zanzibar Sea', price: 500 },
+  gold: { name: 'Sultan’s Gold', price: 1000 },
+} as const;
+export type ThemeId = keyof typeof THEMES;
+export const isThemeId = (t: unknown): t is ThemeId => typeof t === 'string' && t in THEMES;
+
+/** Coins for finishing an online game. */
+export const REWARD = { win: 20, draw: 10, loss: 5 } as const;
+export const DAILY_BONUS = 50;

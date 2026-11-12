@@ -1,0 +1,95 @@
+import {
+  DAILY_BONUS,
+  isThemeId,
+  OnlineGame,
+  Player,
+  Profile,
+  REWARD,
+  START_RATING,
+  THEMES,
+  VariantId,
+  Wallet,
+} from '@bao/engine';
+import { GameError } from './logic';
+
+export const K_FACTOR = 32;
+
+/** Rating change for player A after scoring `score` (1 win, 0.5 draw, 0 loss) against B. */
+export function eloDelta(a: number, b: number, score: number, k = K_FACTOR): number {
+  const expected = 1 / (1 + 10 ** ((b - a) / 400));
+  return Math.round(k * (score - expected));
+}
+
+export const ratingOf = (p: Profile | null, v: VariantId) => p?.ratings?.[v] ?? START_RATING;
+
+export function defaultProfile(uid: string, now: number): Profile {
+  // Readable default until the player picks a name.
+  return { name: `Player ${uid.replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase()}`, ratings: {}, stats: {}, createdAt: now };
+}
+
+export function defaultWallet(): Wallet {
+  return { coins: 0, owned: ['classic'], equipped: 'classic', lastDaily: 0 };
+}
+
+export interface ResultUpdate {
+  profiles: [Profile, Profile];
+  coins: [number, number];
+  ratingDelta: [number, number];
+}
+
+/** Ratings, stats and coins for both players once an online game has finished. */
+export function settleGame(game: OnlineGame, profiles: [Profile, Profile]): ResultUpdate {
+  const v = game.variant;
+  const score = (p: Player) => (game.winner === 'draw' ? 0.5 : game.winner === p ? 1 : 0);
+  const r: [number, number] = [ratingOf(profiles[0], v), ratingOf(profiles[1], v)];
+  const d0 = eloDelta(r[0], r[1], score(0));
+  // Zero-sum, so ratings can't drift upward over time.
+  const ratingDelta: [number, number] = [d0, d0 === 0 ? 0 : -d0];
+  const update = (p: Player): Profile => {
+    const old = profiles[p].stats?.[v] ?? { played: 0, won: 0, drawn: 0 };
+    return {
+      ...profiles[p],
+      ratings: { ...profiles[p].ratings, [v]: r[p] + ratingDelta[p] },
+      stats: {
+        ...profiles[p].stats,
+        [v]: {
+          played: old.played + 1,
+          won: old.won + (score(p) === 1 ? 1 : 0),
+          drawn: old.drawn + (score(p) === 0.5 ? 1 : 0),
+        },
+      },
+    };
+  };
+  const coin = (p: Player) => (score(p) === 1 ? REWARD.win : score(p) === 0.5 ? REWARD.draw : REWARD.loss);
+  return { profiles: [update(0), update(1)], coins: [coin(0), coin(1)], ratingDelta };
+}
+
+/** 2-20 letters, digits, spaces, _ or -; surrounding/extra spaces collapsed. */
+export function validateName(raw: unknown): string {
+  if (typeof raw !== 'string') throw new GameError('invalid-argument', 'Enter a name');
+  const name = raw.trim().replace(/\s+/g, ' ');
+  if (name.length < 2 || name.length > 20) throw new GameError('invalid-argument', 'Names are 2 to 20 characters');
+  if (!/^[\p{L}\p{N} _-]+$/u.test(name)) throw new GameError('invalid-argument', 'Use letters, numbers, spaces, _ or -');
+  return name;
+}
+
+const utcDay = (ms: number) => Math.floor(ms / 86_400_000);
+
+export function claimDaily(wallet: Wallet, now: number): Wallet {
+  if (utcDay(wallet.lastDaily) === utcDay(now)) throw new GameError('failed-precondition', 'Come back tomorrow for more coins');
+  return { ...wallet, coins: wallet.coins + DAILY_BONUS, lastDaily: now };
+}
+
+export function buyTheme(wallet: Wallet, raw: unknown): Wallet {
+  if (!isThemeId(raw)) throw new GameError('invalid-argument', 'Unknown board');
+  if (wallet.owned.includes(raw)) throw new GameError('failed-precondition', 'You already own this board');
+  const price = THEMES[raw].price;
+  if (wallet.coins < price) throw new GameError('failed-precondition', `You need ${price - wallet.coins} more coins`);
+  return { ...wallet, coins: wallet.coins - price, owned: [...wallet.owned, raw], equipped: raw };
+}
+
+export function equipTheme(wallet: Wallet, raw: unknown): Wallet {
+  if (!isThemeId(raw)) throw new GameError('invalid-argument', 'Unknown board');
+  if (!wallet.owned.includes(raw)) throw new GameError('failed-precondition', 'Buy this board first');
+  return { ...wallet, equipped: raw };
+}

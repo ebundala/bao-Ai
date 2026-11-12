@@ -1,5 +1,5 @@
-import type { Invite, Move, OnlineGame, Ticket, VariantId } from '@bao/engine';
-import { doc, onSnapshot } from 'firebase/firestore';
+import type { Friend, Invite, Move, OnlineGame, Profile, ThemeId, Ticket, VariantId, Wallet } from '@bao/engine';
+import { collection, doc, getDocs, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { firebase } from './firebase';
 
@@ -21,6 +21,48 @@ export const joinInvite = call<{ code: string }, { gameId: string }>('joinInvite
 export const cancelInvite = call<{ code: string }, { ok: true }>('cancelInvite');
 export const requestRematch = call<{ gameId: string }, { gameId: string | null }>('requestRematch');
 export const registerPushToken = call<{ token: string }, { ok: true }>('registerPushToken');
+
+export const setName = call<{ name: string }, { name: string }>('setName');
+export const claimDailyBonus = call<Record<string, never>, { coins: number }>('claimDailyBonus');
+export const buyTheme = call<{ theme: ThemeId }, { coins: number; equipped: ThemeId }>('buyTheme');
+export const equipTheme = call<{ theme: ThemeId }, { equipped: ThemeId }>('equipTheme');
+export const addFriend = call<{ gameId: string }, Friend>('addFriend');
+export const removeFriend = call<{ uid: string }, { ok: true }>('removeFriend');
+export const challengeFriend = call<{ uid: string; variant: VariantId }, { code: string }>('challengeFriend');
+
+export function watchProfile(uid: string, cb: (p: Profile | null) => void) {
+  return onSnapshot(doc(firebase().db, 'profiles', uid), (s) => cb((s.data() as Profile) ?? null), () => cb(null));
+}
+
+export function watchWallet(uid: string, cb: (w: Wallet | null) => void) {
+  return onSnapshot(doc(firebase().db, 'wallets', uid), (s) => cb((s.data() as Wallet) ?? null), () => cb(null));
+}
+
+export function watchFriends(uid: string, cb: (f: Friend[]) => void) {
+  return onSnapshot(
+    query(collection(firebase().db, 'friends', uid, 'list'), orderBy('name')),
+    (s) => cb(s.docs.map((d) => d.data() as Friend)),
+    () => cb([]),
+  );
+}
+
+export interface LeaderboardRow {
+  uid: string;
+  name: string;
+  rating: number;
+  played: number;
+}
+
+/** Top rated players for a variant (only players who've played it rated). */
+export async function fetchLeaderboard(variant: VariantId, max = 50): Promise<LeaderboardRow[]> {
+  const snap = await getDocs(
+    query(collection(firebase().db, 'profiles'), orderBy(`ratings.${variant}`, 'desc'), limit(max)),
+  );
+  return snap.docs.map((d) => {
+    const p = d.data() as Profile;
+    return { uid: d.id, name: p.name, rating: p.ratings[variant] ?? 0, played: p.stats[variant]?.played ?? 0 };
+  });
+}
 
 export function watchInvite(code: string, cb: (i: Invite | null) => void, onError: (e: Error) => void) {
   return onSnapshot(doc(firebase().db, 'invites', code), (snap) => cb((snap.data() as Invite) ?? null), onError);

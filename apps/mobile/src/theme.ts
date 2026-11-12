@@ -1,12 +1,7 @@
 import { useColorScheme } from 'react-native';
 
+// Board colors (wood, pits, seeds) come from the equipped board: see game/themes.ts.
 const shared = {
-  wood: '#9A6532',
-  woodEdge: '#6E441E',
-  pit: '#5A3517',
-  pitRim: '#3F240E',
-  seed: '#F3E6C4',
-  seedShade: '#C9B48A',
   legal: '#F2B544',
   active: '#FFE08A',
   capture: '#E0583B',

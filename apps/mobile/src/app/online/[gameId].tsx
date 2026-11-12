@@ -1,9 +1,10 @@
 import type { Player } from '@bao/engine';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { GameView, ToolButton } from '@/components/GameView';
 import { variantInfo } from '@/game/variants';
+import { addFriend, errorText } from '@/online/api';
 import { useOnlineGame } from '@/online/useOnlineGame';
 import { useTheme } from '@/theme';
 
@@ -13,6 +14,7 @@ export default function OnlineGameScreen() {
   const t = useTheme();
   const { gameId } = useLocalSearchParams<{ gameId: string }>();
   const g = useOnlineGame(gameId);
+  const [friendNote, setFriendNote] = useState<string | null>(null);
 
   // Both players asked for a rematch: follow them into the new game.
   const rematchId = g.game?.rematchGameId;
@@ -35,7 +37,20 @@ export default function OnlineGameScreen() {
 
   const { game, seat } = g;
   const info = variantInfo(game.variant);
-  const name = (p: Player) => (p === seat ? 'You' : 'Opponent');
+  const other: Player = seat === 0 ? 1 : 0;
+  const opponentName = game.names?.[other] ?? 'Opponent';
+  const rating = (p: Player) => {
+    const r = game.ratings?.[p];
+    if (r === undefined) return '';
+    const d = game.ratingDelta?.[p];
+    return d === undefined || d === null ? ` (${r})` : ` (${r + d}, ${d >= 0 ? '+' : ''}${d})`;
+  };
+  const name = (p: Player) => (p === seat ? 'You' : opponentName) + rating(p);
+  const befriend = () =>
+    addFriend({ gameId }).then(
+      (f) => setFriendNote(`${f.name} added to your friends`),
+      (e) => setFriendNote(errorText(e)),
+    );
   const askedBy = game.rematchBy ?? [];
   const iAsked = !!g.uid && askedBy.includes(g.uid);
   const theyAsked = askedBy.some((u) => u !== g.uid);
@@ -66,6 +81,7 @@ export default function OnlineGameScreen() {
         status={status}
         notice={
           g.error ??
+          friendNote ??
           (game.status === 'finished' && theyAsked && !iAsked ? 'Your opponent wants a rematch!' : g.animating ? null : g.notice)
         }
         toolbar={
@@ -74,7 +90,8 @@ export default function OnlineGameScreen() {
           ) : (
             <>
               <ToolButton label={rematchLabel} disabled={iAsked} onPress={g.rematch} />
-              <ToolButton label="Home" onPress={() => router.replace('/')} />
+              <ToolButton label="Add friend" disabled={!!friendNote} onPress={befriend} />
+              <ToolButton label="Home" onPress={() => router.dismissTo('/')} />
             </>
           )
         }

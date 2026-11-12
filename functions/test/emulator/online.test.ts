@@ -4,7 +4,7 @@
  */
 import { deleteApp, FirebaseApp, initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth, signInAnonymously } from 'firebase/auth';
-import { connectFirestoreEmulator, doc, getDoc, getFirestore, setDoc } from 'firebase/firestore';
+import { collection, connectFirestoreEmulator, doc, getDoc, getDocs, getFirestore, limit, orderBy, query, setDoc } from 'firebase/firestore';
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { OnlineGame } from '../../src/logic';
@@ -128,6 +128,52 @@ describe('online play', () => {
     expect(await errorCode(p.call('registerPushToken', { token: 'not-a-token' }))).toBe('functions/invalid-argument');
     expect(await p.call('registerPushToken', { token: 'ExponentPushToken[test123]' })).toEqual({ ok: true });
     expect(await errorCode(getDoc(doc(p.db, 'users', p.uid)))).toBe('permission-denied');
+  });
+
+  it('settles ratings, stats and coins when a game ends; profiles are public, wallets private', async () => {
+    const ann = await player('ann');
+    const ben = await player('ben');
+    await ann.call('setName', { name: '  Ann   Juma ' });
+    expect(await errorCode(ben.call('setName', { name: '<b>' }))).toBe('functions/invalid-argument');
+
+    await ann.call('joinQueue', { variant: 'oware' });
+    const { gameId } = await ben.call<{ gameId: string }>('joinQueue', { variant: 'oware' });
+    const g = (await getDoc(doc(ann.db, 'games', gameId))).data() as OnlineGame;
+    const annSeat = g.players.indexOf(ann.uid);
+    expect(g.names?.[annSeat]).toBe('Ann Juma');
+    expect(g.ratings).toEqual([1200, 1200]);
+
+    await ben.call('resign', { gameId });
+    const end = (await getDoc(doc(ann.db, 'games', gameId))).data() as OnlineGame;
+    expect(end.ratingDelta?.[annSeat]).toBe(16);
+
+    const annProfile = (await getDoc(doc(ben.db, 'profiles', ann.uid))).data();
+    expect(annProfile?.ratings.oware).toBe(1216);
+    expect(annProfile?.stats.oware).toEqual({ played: 1, won: 1, drawn: 0 });
+    expect((await getDoc(doc(ann.db, 'wallets', ann.uid))).data()?.coins).toBe(20);
+    expect(await errorCode(getDoc(doc(ben.db, 'wallets', ann.uid)))).toBe('permission-denied');
+
+    // Leaderboard query works on the public profiles.
+    const top = await getDocs(query(collection(ben.db, 'profiles'), orderBy('ratings.oware', 'desc'), limit(10)));
+    expect(top.docs[0]?.id).toBe(ann.uid);
+
+    // Daily bonus once; shop checks the balance.
+    expect(await ann.call('claimDailyBonus', {})).toEqual({ coins: 70 });
+    expect(await errorCode(ann.call('claimDailyBonus', {}))).toBe('functions/failed-precondition');
+    expect(await errorCode(ann.call('buyTheme', { theme: 'savanna' }))).toBe('functions/failed-precondition');
+    expect(await ann.call('equipTheme', { theme: 'classic' })).toEqual({ equipped: 'classic' });
+
+    // Friends: only opponents you've played, list is private.
+    const cal = await player('cal');
+    expect(await errorCode(cal.call('addFriend', { gameId }))).toBe('functions/permission-denied');
+    expect(await ann.call('addFriend', { gameId })).toMatchObject({ uid: ben.uid });
+    expect((await getDoc(doc(ann.db, 'friends', ann.uid, 'list', ben.uid))).exists()).toBe(true);
+    expect(await errorCode(getDoc(doc(ben.db, 'friends', ann.uid, 'list', ben.uid)))).toBe('permission-denied');
+    const { code } = await ann.call<{ code: string }>('challengeFriend', { uid: ben.uid, variant: 'kalah' });
+    expect(code).toMatch(/^[A-Z2-9]{6}$/);
+    expect(await errorCode(cal.call('challengeFriend', { uid: ben.uid, variant: 'kalah' }))).toBe(
+      'functions/permission-denied',
+    );
   });
 
   it('requires sign-in and a valid variant', async () => {

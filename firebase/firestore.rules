@@ -23,6 +23,23 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Names, ratings and stats are public to players (leaderboards, opponents).
+    match /profiles/{uid} {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+
+    // Coins and owned boards: only the owner can see them.
+    match /wallets/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    match /friends/{uid}/list/{friendUid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+
     // Everything else (queues, users' push tokens, ...) is server-only.
     match /{document=**} {
       allow read, write: if false;
