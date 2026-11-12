@@ -14,7 +14,7 @@ local play vs AI, pass-and-play, and online play with friends (Firebase).
 | `firebase` | Firestore security rules and indexes |
 | `legacy/cocos` | Original 2017 Cocos Creator prototype, kept for reference |
 
-Docs: [deploy checklist](docs/DEPLOY.md) · [store listing (EN/SW)](docs/store-listing.md) · [privacy policy draft](docs/privacy-policy.md)
+Docs: [deploy checklist](docs/DEPLOY.md) · [RevenueCat / Bao Pro](docs/REVENUECAT.md) · [store listing (EN/SW)](docs/store-listing.md) · [privacy policy draft](docs/privacy-policy.md)
 
 ## Development
 
@@ -61,13 +61,11 @@ Expo Go and the web skip them. Without configuration the app shows Google's
 - **AdMob**: replace the sample app IDs in `apps/mobile/app.json` and set the
   `EXPO_PUBLIC_ADMOB_*` ad unit IDs. Consent (EEA/UK) is requested before ads load.
   Interstitials appear at most every 3rd finished game, 3+ minutes apart, never
-  during play, and never after "Remove ads".
-- **RevenueCat**: create products `remove_ads` (unlocks entitlement `no_ads`),
-  `coins_500` and `coins_1500` in Play Console / App Store Connect and in a
-  RevenueCat offering, then set the `EXPO_PUBLIC_REVENUECAT_*` keys.
-  Coin packs are credited by the server: point a RevenueCat webhook at the
-  `revenuecatWebhook` function and store its Authorization header value with
-  `firebase functions:secrets:set REVENUECAT_WEBHOOK_AUTH`.
+  during play, and never for Bao Pro players.
+- **RevenueCat**: **Bao Pro** (entitlement `bao_pro`: lifetime, yearly or monthly) removes
+  ads and unlocks every board; coin packs are sold separately. Shown with RevenueCat's
+  Paywall, managed with Customer Center. Full setup, including the Test Store for trying it
+  without store accounts: [docs/REVENUECAT.md](docs/REVENUECAT.md).
 
 ### Languages
 

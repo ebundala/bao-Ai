@@ -1,4 +1,4 @@
-import type { Profile, ThemeId, Wallet } from '@bao/engine';
+import { isProActive, Profile, ThemeId, Wallet } from '@bao/engine';
 import { createContext, ReactNode, useContext, useEffect, useState } from 'react';
 import { BOARD_COLORS, BoardColors } from '@/game/themes';
 import { watchProfile, watchWallet } from './api';
@@ -50,7 +50,11 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 
 export const useAccount = () => useContext(AccountContext);
 
-export const equippedTheme = (w: Wallet | null): ThemeId => w?.equipped ?? 'classic';
+/** The board in use. A board that came with Pro shows as Classic once Pro has lapsed. */
+export const equippedTheme = (w: Wallet | null): ThemeId => {
+  if (!w) return 'classic';
+  return w.owned.includes(w.equipped) || isProActive(w, Date.now()) ? w.equipped : 'classic';
+};
 
 /** Lets the shop preview a board the player doesn't own yet. */
 export const BoardColorsOverride = createContext<BoardColors | null>(null);

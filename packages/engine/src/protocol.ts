@@ -82,6 +82,11 @@ export interface Wallet {
   /** Rewarded-ad coins claimed today (UTC day number and count). */
   adDay?: number;
   adCount?: number;
+  /**
+   * Bao Pro: epoch ms the bao_pro entitlement is active until (PRO_LIFETIME for
+   * the lifetime purchase). Set only by the server after checking RevenueCat.
+   */
+  proUntil?: number | null;
 }
 
 /** Document at friends/{uid}/list/{friendUid}. */
@@ -110,5 +115,13 @@ export const AD_REWARD = 25;
 export const AD_REWARDS_PER_DAY = 5;
 /** Coin packs sold through the app stores (RevenueCat product ids). */
 export const COIN_PACKS: Record<string, number> = { coins_500: 500, coins_1500: 1500 };
-/** RevenueCat entitlement that turns ads off. */
-export const NO_ADS_ENTITLEMENT = 'no_ads';
+/** RevenueCat entitlement for Bao Pro: no ads and every board unlocked. */
+export const PRO_ENTITLEMENT = 'bao_pro';
+/** Bao Pro store products (RevenueCat product ids). */
+export const PRO_PRODUCTS = { lifetime: 'lifetime', yearly: 'yearly', monthly: 'monthly' } as const;
+/** RevenueCat offering that holds the coin packs (the current offering holds Pro). */
+export const COINS_OFFERING = 'coins';
+/** proUntil value for the lifetime purchase (latest representable date). */
+export const PRO_LIFETIME = 8_640_000_000_000_000;
+
+export const isProActive = (w: Pick<Wallet, 'proUntil'> | null | undefined, now: number) => (w?.proUntil ?? 0) > now;

@@ -1,68 +1,123 @@
-import { COIN_PACKS, NO_ADS_ENTITLEMENT } from '@bao/engine';
+import { COIN_PACKS, COINS_OFFERING, PRO_ENTITLEMENT } from '@bao/engine';
 import { Platform } from 'react-native';
-import Purchases, { CustomerInfo, PurchasesPackage } from 'react-native-purchases';
+import Purchases, { CustomerInfo, LOG_LEVEL, PurchasesPackage } from 'react-native-purchases';
+import RevenueCatUI, { PAYWALL_RESULT } from 'react-native-purchases-ui';
 import { t } from '@/i18n';
-import type { StoreItem } from './purchases.types';
+import type { PaywallOutcome, StoreItem, StoreState } from './purchases.types';
 
-/** RevenueCat public SDK keys. Without one, purchases stay switched off. */
-const apiKey = Platform.select({
-  ios: process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY,
-  android: process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY,
-});
+/**
+ * Which RevenueCat key to use:
+ * - development builds: the Test Store key if set (no store setup needed), else the platform key;
+ * - release builds: only the platform key. RevenueCat deliberately crashes release builds
+ *   (including TestFlight / Play test tracks) that use a Test Store key, so we refuse it here.
+ */
+function pickApiKey(): string | null {
+  const platformKey = Platform.select({
+    ios: process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY,
+    android: process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY,
+  });
+  const testKey = process.env.EXPO_PUBLIC_REVENUECAT_TEST_KEY;
+  const key = (__DEV__ && testKey) || platformKey || null;
+  if (key && !__DEV__ && key.startsWith('test_')) {
+    console.error('RevenueCat Test Store key in a release build: purchases disabled.');
+    return null;
+  }
+  return key;
+}
 
-/** Product id of the one-time purchase that unlocks the no_ads entitlement. */
-const REMOVE_ADS_PRODUCT = 'remove_ads';
+const apiKey = pickApiKey();
+export const storeAvailable = !!apiKey;
 
 let configured = false;
-const packages = new Map<string, PurchasesPackage>();
+const coinPackages = new Map<string, PurchasesPackage>();
 
-const hasNoAds = (info: CustomerInfo) => info.entitlements.active[NO_ADS_ENTITLEMENT] !== undefined;
+export const hasPro = (info: CustomerInfo) => info.entitlements.active[PRO_ENTITLEMENT] !== undefined;
 
-/** RevenueCat's user id is the Firebase uid, so the server can credit coin packs to the right wallet. */
+/**
+ * Configure once, with the Firebase uid as RevenueCat's app user id, so purchases
+ * follow the player's account and the server can verify them.
+ */
 export async function configurePurchases(uid: string): Promise<boolean> {
   if (!apiKey) return false;
   if (!configured) {
+    if (__DEV__) Purchases.setLogLevel(LOG_LEVEL.DEBUG);
     Purchases.configure({ apiKey, appUserID: uid });
     configured = true;
   }
   return true;
 }
 
-export async function loadStore(): Promise<{ items: StoreItem[]; adsRemoved: boolean }> {
-  if (!configured) return { items: [], adsRemoved: false };
+export async function loadStore(): Promise<StoreState> {
+  if (!configured) return { isPro: false, items: [] };
   const [offerings, info] = await Promise.all([Purchases.getOfferings(), Purchases.getCustomerInfo()]);
-  packages.clear();
+  coinPackages.clear();
   const items: StoreItem[] = [];
-  for (const pkg of offerings.current?.availablePackages ?? []) {
-    const id = pkg.product.identifier;
-    const coins = COIN_PACKS[id];
-    if (!coins && id !== REMOVE_ADS_PRODUCT) continue;
-    packages.set(id, pkg);
-    items.push({
-      id,
-      kind: coins ? 'coins' : 'noAds',
-      title: coins ? t('shop.coinPack', { n: coins }) : t('shop.removeAds'),
-      price: pkg.product.priceString,
-      coins,
-    });
+  for (const pkg of offerings.all[COINS_OFFERING]?.availablePackages ?? []) {
+    const coins = COIN_PACKS[pkg.product.identifier];
+    if (!coins) continue;
+    coinPackages.set(pkg.product.identifier, pkg);
+    items.push({ id: pkg.product.identifier, kind: 'coins', title: t('shop.coinPack', { n: coins }), price: pkg.product.priceString, coins });
   }
-  return { items, adsRemoved: hasNoAds(info) };
+  return { isPro: hasPro(info), items };
 }
 
-/** Returns null if the player cancelled. Coins arrive via the server webhook, not here. */
-export async function buy(item: StoreItem): Promise<{ adsRemoved: boolean } | null> {
-  const pkg = packages.get(item.id);
-  if (!pkg) throw new Error('This item isn’t available right now');
+/**
+ * Called whenever RevenueCat's customer info changes (purchase, restore, renewal
+ * noticed on app resume, expiry). Returns an unsubscribe function.
+ */
+export function onStoreChange(cb: (isPro: boolean) => void): () => void {
+  if (!configured) return () => {};
+  const listener = (info: CustomerInfo) => cb(hasPro(info));
+  Purchases.addCustomerInfoUpdateListener(listener);
+  return () => {
+    Purchases.removeCustomerInfoUpdateListener(listener);
+  };
+}
+
+/** Shows the paywall configured for the current offering in the RevenueCat dashboard. */
+export async function presentPaywall(): Promise<PaywallOutcome> {
+  if (!configured) return 'unavailable';
   try {
-    const { customerInfo } = await Purchases.purchasePackage(pkg);
-    return { adsRemoved: hasNoAds(customerInfo) };
+    const result = await RevenueCatUI.presentPaywall();
+    switch (result) {
+      case PAYWALL_RESULT.PURCHASED:
+        return 'purchased';
+      case PAYWALL_RESULT.RESTORED:
+        return 'restored';
+      case PAYWALL_RESULT.CANCELLED:
+        return 'cancelled';
+      case PAYWALL_RESULT.NOT_PRESENTED:
+        return 'unavailable';
+      default:
+        return 'error';
+    }
   } catch (e) {
-    if ((e as { userCancelled?: boolean }).userCancelled) return null;
+    console.warn('Paywall failed', e);
+    return 'error';
+  }
+}
+
+/** Manage subscription, restore, refunds (iOS) and cancellation surveys. Needs RevenueCat Pro plan. */
+export async function presentCustomerCenter(): Promise<void> {
+  if (!configured) return;
+  await RevenueCatUI.presentCustomerCenter();
+}
+
+/** Returns false if the player cancelled. Coins are credited by the server webhook, not here. */
+export async function buyCoins(item: StoreItem): Promise<boolean> {
+  const pkg = coinPackages.get(item.id);
+  if (!pkg) throw new Error(t('error.generic'));
+  try {
+    await Purchases.purchasePackage(pkg);
+    return true;
+  } catch (e) {
+    if ((e as { userCancelled?: boolean }).userCancelled) return false;
     throw e;
   }
 }
 
-export async function restore(): Promise<{ adsRemoved: boolean }> {
-  if (!configured) return { adsRemoved: false };
-  return { adsRemoved: hasNoAds(await Purchases.restorePurchases()) };
+/** Restores purchases; returns whether Pro is active afterwards. */
+export async function restore(): Promise<boolean> {
+  if (!configured) return false;
+  return hasPro(await Purchases.restorePurchases());
 }

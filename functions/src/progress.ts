@@ -3,6 +3,9 @@ import {
   AD_REWARDS_PER_DAY,
   COIN_PACKS,
   DAILY_BONUS,
+  isProActive,
+  PRO_ENTITLEMENT,
+  PRO_LIFETIME,
   isThemeId,
   OnlineGame,
   Player,
@@ -91,10 +94,37 @@ export function buyTheme(wallet: Wallet, raw: unknown): Wallet {
   return { ...wallet, coins: wallet.coins - price, owned: [...wallet.owned, raw], equipped: raw };
 }
 
-export function equipTheme(wallet: Wallet, raw: unknown): Wallet {
+/** Owned boards can always be used; Bao Pro unlocks every board while it's active. */
+export function equipTheme(wallet: Wallet, raw: unknown, now = Date.now()): Wallet {
   if (!isThemeId(raw)) throw new GameError('invalid-argument', 'Unknown board');
-  if (!wallet.owned.includes(raw)) throw new GameError('failed-precondition', 'Buy this board first');
+  if (!wallet.owned.includes(raw) && !isProActive(wallet, now)) {
+    throw new GameError('failed-precondition', 'Buy this board first');
+  }
   return { ...wallet, equipped: raw };
+}
+
+/**
+ * When Pro lapses, a board that was only usable through Pro falls back to Classic.
+ * Call when reading a wallet whose proUntil may have passed.
+ */
+export function settleExpiredPro(wallet: Wallet, now: number): Wallet {
+  if (isProActive(wallet, now) || wallet.owned.includes(wallet.equipped)) return wallet;
+  return { ...wallet, equipped: 'classic' };
+}
+
+/**
+ * Reads the bao_pro entitlement from RevenueCat's REST API subscriber response
+ * (GET /v1/subscribers/{app_user_id}). Returns when Pro ends: PRO_LIFETIME for a
+ * lifetime purchase (expires_date null), the expiry for subscriptions, null if
+ * the player never had Pro.
+ */
+export function proUntilFromSubscriber(body: unknown): number | null {
+  const ent = (body as { subscriber?: { entitlements?: Record<string, { expires_date?: string | null }> } })
+    ?.subscriber?.entitlements?.[PRO_ENTITLEMENT];
+  if (!ent) return null;
+  if (ent.expires_date === null || ent.expires_date === undefined) return PRO_LIFETIME;
+  const ms = Date.parse(ent.expires_date);
+  return Number.isFinite(ms) ? ms : null;
 }
 
 /**

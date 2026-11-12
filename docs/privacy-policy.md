@@ -20,9 +20,9 @@
 
 **Notifications.** If you allow notifications, we store your device's push token to tell you when it's your turn. Notifications are sent through Expo's push service.
 
-**Purchases.** Purchases go through Google Play or the App Store. We use RevenueCat to confirm them and see whether you bought "Remove ads". We never see your card details.
+**Purchases.** Purchases (Bao Pro and coin packs) go through Google Play or the App Store. We use RevenueCat to confirm them, check whether Bao Pro is active and let you manage your subscription. We never see your card details.
 
-**Ads.** We use Google AdMob. AdMob may use your device's advertising ID to show ads. Where the law requires it (for example in the EU and UK), we ask for your consent first. Ads appear only between games. "Remove ads" turns off the ads that appear between games.
+**Ads.** We use Google AdMob. AdMob may use your device's advertising ID to show ads. Where the law requires it (for example in the EU and UK), we ask for your consent first. Ads appear only between games. Bao Pro turns off the ads that appear between games.
 
 **Crash reports.** If the app crashes, we send a report through Sentry with technical details (device model, OS version, the error). We don't include your name or IP address.
 

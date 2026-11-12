@@ -34,7 +34,9 @@ import {
   buyTheme as buyThemeLogic,
   claimAdReward as claimAdRewardLogic,
   coinsForEvent,
+  proUntilFromSubscriber,
   PurchaseEvent,
+  settleExpiredPro,
   claimDaily,
   defaultProfile,
   defaultWallet,
@@ -87,7 +89,7 @@ async function readProfile(tx: Transaction, uid: string): Promise<Profile> {
 
 async function readWallet(tx: Transaction, uid: string): Promise<Wallet> {
   const snap = await tx.get(walletRef(uid));
-  return snap.exists ? (snap.data() as Wallet) : defaultWallet();
+  return settleExpiredPro(snap.exists ? (snap.data() as Wallet) : defaultWallet(), Date.now());
 }
 
 /**
@@ -508,3 +510,29 @@ export const revenuecatWebhook = onRequest({ region: REGION, secrets: [revenueca
   }
   res.status(200).send('ok');
 });
+
+/** RevenueCat secret API key (server only): lets us check Pro status ourselves. */
+const revenuecatSecretKey = defineSecret('REVENUECAT_SECRET_API_KEY');
+
+/**
+ * Re-checks the player's bao_pro entitlement with RevenueCat and stores when it
+ * ends. The app calls this after a purchase or restore, and when the store says
+ * Pro but the server doesn't know yet. The app's own claim is never trusted.
+ */
+export const refreshPro = onCall({ region: REGION, secrets: [revenuecatSecretKey] }, (req) =>
+  guard(async () => {
+    const uid = uidOf(req);
+    const key = revenuecatSecretKey.value();
+    if (!key) throw new HttpsError('failed-precondition', 'Bao Pro isn’t set up on the server yet');
+    const res = await fetch(`https://api.revenuecat.com/v1/subscribers/${encodeURIComponent(uid)}`, {
+      headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
+    });
+    if (!res.ok) throw new HttpsError('unavailable', `RevenueCat returned ${res.status}`);
+    const proUntil = proUntilFromSubscriber(await res.json());
+    return db.runTransaction(async (tx) => {
+      const wallet = settleExpiredPro({ ...(await readWallet(tx, uid)), proUntil }, Date.now());
+      tx.set(walletRef(uid), wallet);
+      return { proUntil };
+    });
+  }),
+);

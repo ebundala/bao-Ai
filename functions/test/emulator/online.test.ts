@@ -202,6 +202,13 @@ describe('online play', () => {
     expect(await post(secret, { nonsense: true })).toBe(400);
   });
 
+  it('cannot become Pro without a server-verified RevenueCat entitlement', async () => {
+    const eli = await player('eli');
+    // No REVENUECAT_SECRET_API_KEY in the emulator: refreshPro refuses rather than trusting the app.
+    expect(await errorCode(eli.call('refreshPro', {}))).toBe('functions/failed-precondition');
+    expect(await errorCode(eli.call('equipTheme', { theme: 'gold' }))).toBe('functions/failed-precondition');
+  });
+
   it('requires sign-in and a valid variant', async () => {
     const frank = await player('frank');
     expect(await errorCode(frank.call('joinQueue', { variant: 'chess' }))).toBe('functions/invalid-argument');

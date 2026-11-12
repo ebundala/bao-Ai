@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GameError, newGame, resign } from '../../src/logic';
+import { PRO_LIFETIME } from '@bao/engine';
 import {
   applyCoins,
   buyTheme,
@@ -11,6 +12,8 @@ import {
   eloDelta,
   equipTheme,
   settleGame,
+  proUntilFromSubscriber,
+  settleExpiredPro,
   validateName,
 } from '../../src/progress';
 
@@ -115,5 +118,31 @@ describe('store events', () => {
   });
   it('never takes a wallet below zero', () => {
     expect(applyCoins({ ...defaultWallet(), coins: 100 }, -500).coins).toBe(0);
+  });
+});
+
+describe('bao pro', () => {
+  const sub = (entitlements: object) => ({ subscriber: { entitlements } });
+
+  it('reads lifetime, subscription and missing entitlements from RevenueCat', () => {
+    expect(proUntilFromSubscriber(sub({ bao_pro: { expires_date: null } }))).toBe(PRO_LIFETIME);
+    expect(proUntilFromSubscriber(sub({ bao_pro: { expires_date: '2027-01-01T00:00:00Z' } }))).toBe(
+      Date.parse('2027-01-01T00:00:00Z'),
+    );
+    expect(proUntilFromSubscriber(sub({ other: { expires_date: null } }))).toBeNull();
+    expect(proUntilFromSubscriber({})).toBeNull();
+    expect(proUntilFromSubscriber(null)).toBeNull();
+  });
+
+  it('unlocks every board while active, and falls back to classic after it lapses', () => {
+    const pro = { ...defaultWallet(), proUntil: T0 + 1000 };
+    const w = equipTheme(pro, 'gold', T0);
+    expect(w.equipped).toBe('gold');
+    expect(code(() => equipTheme({ ...pro, proUntil: T0 - 1 }, 'gold', T0))).toBe('failed-precondition');
+    expect(settleExpiredPro(w, T0 + 2000).equipped).toBe('classic');
+    expect(settleExpiredPro(w, T0).equipped).toBe('gold');
+    // Boards bought with coins stay usable without Pro.
+    const bought = { ...w, owned: [...w.owned, 'gold' as const], proUntil: null };
+    expect(settleExpiredPro(bought, T0).equipped).toBe('gold');
   });
 });

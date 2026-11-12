@@ -37,6 +37,8 @@ export default function ShopScreen() {
   const [busy, setBusy] = useState<ThemeId | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const owned = new Set(wallet?.owned ?? ['classic']);
+  // Pro unlocks every board: it can be used without buying it.
+  const usable = (id: ThemeId) => owned.has(id) || m.isPro;
   const equipped = equippedTheme(wallet);
   const coins = wallet?.coins ?? 0;
 
@@ -44,7 +46,7 @@ export default function ShopScreen() {
     setBusy(id);
     setMessage(null);
     try {
-      if (owned.has(id)) await equipTheme({ theme: id });
+      if (usable(id)) await equipTheme({ theme: id });
       else {
         await buyTheme({ theme: id });
         track('board bought', { theme: id });
@@ -73,11 +75,11 @@ export default function ShopScreen() {
     <Pressable
       key={item.id}
       accessibilityRole="button"
-      disabled={shopBusy || (item.kind === 'noAds' && m.adsRemoved)}
-      onPress={() => run(() => m.buy(item))}
-      style={[styles.getRow, { borderColor: t.border, opacity: item.kind === 'noAds' && m.adsRemoved ? 0.5 : 1 }]}
+      disabled={shopBusy}
+      onPress={() => run(() => m.buyCoins(item))}
+      style={[styles.getRow, { borderColor: t.border }]}
     >
-      <Text style={[styles.getTitle, { color: t.text }]}>{item.kind === 'noAds' && m.adsRemoved ? tr('shop.adsRemoved') : item.title}</Text>
+      <Text style={[styles.getTitle, { color: t.text }]}>{item.title}</Text>
       <Text style={{ color: t.accent, fontWeight: '800' }}>{item.price}</Text>
     </Pressable>
   );
@@ -90,6 +92,42 @@ export default function ShopScreen() {
       </Text>
       <Text style={{ color: t.muted }}>{tr('shop.earn')}</Text>
       {message && <Text style={{ color: t.accent, fontWeight: '700' }}>{message}</Text>}
+
+      {(m.isPro || (online && m.storeAvailable)) && (
+        <View style={[styles.getCard, { backgroundColor: t.card, borderColor: t.accent }]}>
+          <Text style={[styles.name, { color: t.text }]}>
+            {tr('pro.title')}
+            {m.isPro ? ' ✓' : ''}
+          </Text>
+          <Text style={{ color: t.muted }}>{m.isPro ? tr('pro.active') : tr('pro.benefits')}</Text>
+          {m.isPro ? (
+            m.storeAvailable && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={shopBusy}
+                onPress={() => run(async () => (await m.manageSubscription(), null))}
+                style={[styles.proButton, { borderColor: t.accent }]}
+              >
+                <Text style={{ color: t.accent, fontWeight: '800' }}>{tr('pro.manage')}</Text>
+              </Pressable>
+            )
+          ) : (
+            <>
+              <Pressable
+                accessibilityRole="button"
+                disabled={shopBusy}
+                onPress={() => run(m.goPro)}
+                style={[styles.proButton, { backgroundColor: t.accent, borderColor: t.accent }]}
+              >
+                <Text style={{ color: '#fff', fontWeight: '800' }}>{tr('pro.go')}</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" disabled={shopBusy} onPress={() => run(m.restore)} style={styles.restore}>
+                <Text style={{ color: t.muted, fontWeight: '700' }}>{tr('shop.restore')}</Text>
+              </Pressable>
+            </>
+          )}
+        </View>
+      )}
 
       {online && (m.adsReady || m.items.length > 0) && (
         <View style={[styles.getCard, { backgroundColor: t.card, borderColor: t.border }]}>
@@ -106,16 +144,12 @@ export default function ShopScreen() {
             </Pressable>
           )}
           {m.items.map(storeButton)}
-          {m.items.length > 0 && (
-            <Pressable accessibilityRole="button" onPress={() => run(m.restore)} style={styles.restore}>
-              <Text style={{ color: t.muted, fontWeight: '700' }}>{tr('shop.restore')}</Text>
-            </Pressable>
-          )}
         </View>
       )}
 
       {IDS.map((id) => {
-        const has = owned.has(id);
+        const has = usable(id);
+        const viaPro = has && !owned.has(id);
         const on = equipped === id;
         const price = THEMES[id].price;
         const short = !has && coins < price;
@@ -125,6 +159,7 @@ export default function ShopScreen() {
             <Preview id={id} />
             <View style={styles.info}>
               <Text style={[styles.name, { color: t.text }]}>{THEMES[id].name}</Text>
+              {viaPro && <Text style={{ color: t.muted, fontSize: 12 }}>{tr('pro.board')}</Text>}
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`${label} ${THEMES[id].name}`}
@@ -155,6 +190,7 @@ const styles = StyleSheet.create({
   getCard: { borderWidth: 2, borderRadius: 16, padding: 14, gap: 8 },
   getRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderWidth: 1, borderRadius: 12, padding: 12, minHeight: 48 },
   getTitle: { fontSize: 16, fontWeight: '700' },
+  proButton: { alignSelf: 'flex-start', borderRadius: 999, borderWidth: 2, paddingHorizontal: 18, paddingVertical: 10, minHeight: 44, justifyContent: 'center' },
   restore: { alignSelf: 'center', padding: 10, minHeight: 44, justifyContent: 'center' },
   button: { alignSelf: 'flex-start', borderRadius: 999, borderWidth: 2, paddingHorizontal: 16, paddingVertical: 8, minHeight: 40, justifyContent: 'center' },
 });

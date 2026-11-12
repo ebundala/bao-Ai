@@ -27,6 +27,7 @@
     "react-native": "0.88.1",
     "react-native-google-mobile-ads": "^17.4.0",
     "react-native-purchases": "^11.0.1",
+    "react-native-purchases-ui": "^11.0.1",
     "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.30.1",

@@ -43,16 +43,11 @@ Set `EXPO_PUBLIC_WEB_URL` to the hosting URL so invites sent from phones include
 2. Create a rewarded and an interstitial unit per platform; set `EXPO_PUBLIC_ADMOB_*`.
 3. Set up the consent message (Privacy & messaging → GDPR) in AdMob.
 
-**RevenueCat**
-1. In Play Console and App Store Connect create: `remove_ads` (non-consumable), `coins_500` and `coins_1500` (consumables).
-2. In RevenueCat: add the apps, an entitlement `no_ads` attached to `remove_ads`, and a current offering containing all three products.
-3. Set `EXPO_PUBLIC_REVENUECAT_ANDROID_KEY` / `_IOS_KEY` (public SDK keys).
-4. Webhook (needs RevenueCat Pro): URL = the `revenuecatWebhook` function URL; choose an Authorization header value, then
-   ```sh
-   npx --prefix functions firebase functions:secrets:set REVENUECAT_WEBHOOK_AUTH
-   ```
-   and redeploy functions.
-5. Make a sandbox coin-pack purchase and confirm the coins arrive (this confirms the event type is `NON_RENEWING_PURCHASE`).
+**RevenueCat (Bao Pro and coin packs)**: follow [REVENUECAT.md](REVENUECAT.md). In short:
+1. Products `lifetime`, `yearly`, `monthly` (entitlement `bao_pro`, current offering `default` with a Paywall) and `coins_500`, `coins_1500` (offering `coins`).
+2. Public SDK keys in `EXPO_PUBLIC_REVENUECAT_ANDROID_KEY` / `_IOS_KEY`; never a `test_` key in release builds.
+3. Server secrets `REVENUECAT_SECRET_API_KEY` (Pro verification) and `REVENUECAT_WEBHOOK_AUTH` (coin packs), then redeploy functions.
+4. Run the sandbox checklist at the end of REVENUECAT.md.
 
 ## 5. Monitoring
 

@@ -147,15 +147,22 @@ export const en = {
   'shop.use': 'Use',
   'shop.buy': 'Buy · {price}',
   'shop.yours': '{name} is yours!',
-  'shop.adsRemoved': 'Ads removed',
-  'shop.removeAds': 'Remove ads',
   'shop.coinPack': '{n} coins',
   'shop.adClosed': 'No coins this time: the ad was closed early.',
   'shop.adReward': '+25 coins! You have {coins}. {left} more ad rewards today.',
-  'shop.thanksNoAds': 'Ads removed. Thank you!',
   'shop.thanksCoins': 'Thanks! {n} coins are on their way.',
-  'shop.restored': 'Remove ads restored.',
   'shop.nothingToRestore': 'No purchases to restore.',
+
+  // Bao Pro
+  'pro.title': 'Bao Pro',
+  'pro.benefits': 'No ads between games. Every board unlocked. Supports Bao.',
+  'pro.go': 'Go Pro',
+  'pro.active': 'Pro is active. Thank you!',
+  'pro.manage': 'Manage subscription',
+  'pro.welcome': 'Welcome to Bao Pro!',
+  'pro.restored': 'Bao Pro restored.',
+  'pro.unavailable': 'Bao Pro isn’t available right now. Please try again later.',
+  'pro.board': 'Included with Pro',
 
   // Errors
   'error.offline': 'Can’t reach the game server. Check your connection.',

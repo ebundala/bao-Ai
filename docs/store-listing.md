@@ -44,8 +44,8 @@ RATINGS, FRIENDS AND BOARDS
 • Add opponents as friends and challenge them again
 • Earn coins by playing and unlock beautiful boards: Savanna, Ebony, Zanzibar Sea and Sultan's Gold
 
-FRIENDLY ADS
-Ads only ever appear between games, never while you play. Remove them completely with a one-time purchase.
+BAO PRO
+Ads only ever appear between games, never while you play. Bao Pro removes them and unlocks every board: monthly, yearly or once for life.
 
 In English and Kiswahili.
 
@@ -89,8 +89,8 @@ VIWANGO, MARAFIKI NA MABAO
 • Ongeza wapinzani kama marafiki na uwape changamoto tena
 • Pata sarafu kwa kucheza na ufungue mabao mazuri: Savanna, Ebony, Zanzibar Sea na Sultan's Gold
 
-MATANGAZO YA KIUNGWANA
-Matangazo huonekana kati ya michezo tu, kamwe si unapocheza. Yaondoe kabisa kwa malipo ya mara moja.
+BAO PRO
+Matangazo huonekana kati ya michezo tu, kamwe si unapocheza. Bao Pro huyaondoa na kufungua mabao yote: kwa mwezi, kwa mwaka au mara moja maishani.
 
 Kwa Kiingereza na Kiswahili.
 
@@ -114,7 +114,7 @@ Phone (portrait), in both languages:
 |---|---|---|---|---|
 | User IDs (anonymous account ID) | Yes | No | App functionality | No |
 | Name (display name the player chooses) | Yes | No | App functionality | Yes |
-| In-app purchase history | Yes (via RevenueCat) | No | App functionality | Yes |
+| Purchase history (Bao Pro, coin packs) | Yes (via RevenueCat) | No | App functionality | Yes |
 | Device or other IDs (advertising ID) | Yes (via AdMob) | Yes, with Google for ads | Advertising | Consent where required |
 | Crash logs, diagnostics | Yes (via Sentry) | No | Analytics (stability) | No |
 | App interactions | Yes (via PostHog) | No | Analytics | Yes, off by default |
