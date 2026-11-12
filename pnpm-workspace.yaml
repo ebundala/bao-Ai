@@ -52,3 +52,4 @@ minimumReleaseAgeExclude:
   - '@firebase/remote-config@0.10.0'
   - firebase-tools@15.36.0
   - firebase@13.3.0
+  - expo-notifications@58.1.9

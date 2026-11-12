@@ -94,6 +94,42 @@ describe('online play', () => {
     await dan.call('leaveQueue', { variant: 'oware' });
   });
 
+  it('plays with a friend by invite code, then rematches with seats swapped', async () => {
+    const host = await player('host');
+    const friend = await player('friend');
+    const stranger = await player('stranger');
+
+    const { code } = await host.call<{ code: string }>('createInvite', { variant: 'bao-kiswahili' });
+    expect(code).toMatch(/^[A-Z2-9]{6}$/);
+    expect(await errorCode(host.call('joinInvite', { code }))).toBe('functions/failed-precondition');
+    expect(await errorCode(getDoc(doc(stranger.db, 'invites', code)))).toBe('permission-denied');
+
+    // Friends type codes however they like.
+    const typed = `${code.slice(0, 3).toLowerCase()}-${code.slice(3)}`;
+    const { gameId } = await friend.call<{ gameId: string }>('joinInvite', { code: typed });
+    expect((await getDoc(doc(host.db, 'invites', code))).data()?.gameId).toBe(gameId);
+    expect(await errorCode(stranger.call('joinInvite', { code }))).toBe('functions/failed-precondition');
+
+    const first = (await getDoc(doc(host.db, 'games', gameId))).data() as OnlineGame;
+    expect(first.variant).toBe('bao-kiswahili');
+    expect([...first.players].sort()).toEqual([host.uid, friend.uid].sort());
+
+    await friend.call('resign', { gameId });
+    expect(await host.call('requestRematch', { gameId })).toEqual({ gameId: null });
+    const { gameId: next } = await friend.call<{ gameId: string }>('requestRematch', { gameId });
+    expect(next).toBeTruthy();
+    expect((await getDoc(doc(host.db, 'games', gameId))).data()?.rematchGameId).toBe(next);
+    const second = (await getDoc(doc(friend.db, 'games', next))).data() as OnlineGame;
+    expect(second.players).toEqual([first.players[1], first.players[0]]);
+  });
+
+  it('stores push tokens privately', async () => {
+    const p = await player('pusher');
+    expect(await errorCode(p.call('registerPushToken', { token: 'not-a-token' }))).toBe('functions/invalid-argument');
+    expect(await p.call('registerPushToken', { token: 'ExponentPushToken[test123]' })).toEqual({ ok: true });
+    expect(await errorCode(getDoc(doc(p.db, 'users', p.uid)))).toBe('permission-denied');
+  });
+
   it('requires sign-in and a valid variant', async () => {
     const frank = await player('frank');
     expect(await errorCode(frank.call('joinQueue', { variant: 'chess' }))).toBe('functions/invalid-argument');

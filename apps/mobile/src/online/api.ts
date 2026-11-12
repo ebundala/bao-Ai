@@ -1,4 +1,4 @@
-import type { Move, OnlineGame, Ticket, VariantId } from '@bao/engine';
+import type { Invite, Move, OnlineGame, Ticket, VariantId } from '@bao/engine';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { firebase } from './firebase';
@@ -16,6 +16,15 @@ export const submitMove = call<{ gameId: string; move: Move; expectedSeq: number
 );
 export const resign = call<{ gameId: string }, { seq: number }>('resign');
 export const claimTimeout = call<{ gameId: string }, { seq: number }>('claimTimeout');
+export const createInvite = call<{ variant: VariantId }, { code: string; expiresAt: number }>('createInvite');
+export const joinInvite = call<{ code: string }, { gameId: string }>('joinInvite');
+export const cancelInvite = call<{ code: string }, { ok: true }>('cancelInvite');
+export const requestRematch = call<{ gameId: string }, { gameId: string | null }>('requestRematch');
+export const registerPushToken = call<{ token: string }, { ok: true }>('registerPushToken');
+
+export function watchInvite(code: string, cb: (i: Invite | null) => void, onError: (e: Error) => void) {
+  return onSnapshot(doc(firebase().db, 'invites', code), (snap) => cb((snap.data() as Invite) ?? null), onError);
+}
 
 export function watchGame(gameId: string, cb: (g: OnlineGame) => void, onError: (e: Error) => void) {
   return onSnapshot(

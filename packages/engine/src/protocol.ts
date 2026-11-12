@@ -24,6 +24,10 @@ export interface OnlineGame {
   turnDeadline: number;
   createdAt: number;
   updatedAt: number;
+  /** Players who asked for a rematch after the game ended. */
+  rematchBy?: string[];
+  /** Set once both players asked: the new game's id. */
+  rematchGameId?: string | null;
 }
 
 /** Document stored at queues/{variant}: at most one waiting player. */
@@ -37,4 +41,16 @@ export interface Ticket {
   variant: VariantId;
   gameId: string | null;
   since: number;
+}
+
+/** Document at invites/{code}: a private game waiting for a friend. */
+export interface Invite {
+  code: string;
+  variant: VariantId;
+  /** uid of the player who created the invite. */
+  host: string;
+  createdAt: number;
+  expiresAt: number;
+  /** Set when the friend joins. */
+  gameId: string | null;
 }

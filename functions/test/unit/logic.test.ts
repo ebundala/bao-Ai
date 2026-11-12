@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   applySubmittedMove,
+  checkJoin,
   claimTimeout,
+  CODE_ALPHABET,
   GameError,
+  INVITE_TTL_MS,
+  inviteCodeFree,
+  makeInviteCode,
+  newInvite,
+  normalizeCode,
+  requestRematch,
   newGame,
   pairOrWait,
   resign,
@@ -110,5 +118,63 @@ describe('pairOrWait', () => {
       kind: 'wait',
       ticket: { uid: 'b', since: T0 + TICKET_TTL_MS + 1 },
     });
+  });
+});
+
+describe('invites', () => {
+  it('makes 6-character codes from an unambiguous alphabet', () => {
+    const code = makeInviteCode();
+    expect(code).toMatch(/^[A-Z2-9]{6}$/);
+    expect([...code].every((c) => CODE_ALPHABET.includes(c))).toBe(true);
+    expect(CODE_ALPHABET).not.toMatch(/[01ILO]/);
+  });
+
+  it('normalises typed codes and rejects junk', () => {
+    expect(normalizeCode(' abc-def ')).toBe('ABCDEF');
+    expect(code(() => normalizeCode('ABC'))).toBe('invalid-argument');
+    expect(code(() => normalizeCode('ABCDE0'))).toBe('invalid-argument');
+    expect(code(() => normalizeCode(42))).toBe('invalid-argument');
+  });
+
+  it('lets a friend join once, before expiry, but not the host', () => {
+    const inv = newInvite('ABCDEF', 'oware', 'host', T0);
+    expect(checkJoin(inv, 'friend', T0 + 1000)).toBe(inv);
+    expect(code(() => checkJoin(null, 'friend', T0))).toBe('not-found');
+    expect(code(() => checkJoin(inv, 'host', T0))).toBe('failed-precondition');
+    expect(code(() => checkJoin({ ...inv, gameId: 'g1' }, 'friend', T0))).toBe('failed-precondition');
+    expect(code(() => checkJoin(inv, 'friend', T0 + INVITE_TTL_MS + 1))).toBe('failed-precondition');
+  });
+
+  it('only reuses codes of expired, unused invites', () => {
+    const inv = newInvite('ABCDEF', 'oware', 'host', T0);
+    expect(inviteCodeFree(null, T0)).toBe(true);
+    expect(inviteCodeFree(inv, T0 + 1)).toBe(false);
+    expect(inviteCodeFree(inv, T0 + INVITE_TTL_MS + 1)).toBe(true);
+    expect(inviteCodeFree({ ...inv, gameId: 'g' }, T0 + INVITE_TTL_MS + 1)).toBe(false);
+  });
+});
+
+describe('rematch', () => {
+  const finished = () => resign(game(), 'alice', T0);
+
+  it('waits for both players, then starts a new game with seats swapped', () => {
+    const one = requestRematch(finished(), 'alice', T0);
+    expect(one.start).toBe(false);
+    expect(one.game.rematchBy).toEqual(['alice']);
+    const again = requestRematch(one.game, 'alice', T0);
+    expect(again.start).toBe(false);
+    const both = requestRematch(one.game, 'bob', T0 + 5);
+    expect(both.start).toBe(true);
+    if (both.start) {
+      expect(both.next.players).toEqual(['bob', 'alice']);
+      expect(both.next.variant).toBe('kalah');
+      expect(both.next.status).toBe('active');
+    }
+  });
+
+  it('is only for players of a finished game', () => {
+    expect(code(() => requestRematch(game(), 'alice', T0))).toBe('failed-precondition');
+    expect(code(() => requestRematch(finished(), 'eve', T0))).toBe('permission-denied');
+    expect(code(() => requestRematch({ ...finished(), rematchGameId: 'x' }, 'bob', T0))).toBe('failed-precondition');
   });
 });

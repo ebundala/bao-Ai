@@ -1,5 +1,6 @@
 import type { Player } from '@bao/engine';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { GameView, ToolButton } from '@/components/GameView';
 import { variantInfo } from '@/game/variants';
@@ -12,6 +13,12 @@ export default function OnlineGameScreen() {
   const t = useTheme();
   const { gameId } = useLocalSearchParams<{ gameId: string }>();
   const g = useOnlineGame(gameId);
+
+  // Both players asked for a rematch: follow them into the new game.
+  const rematchId = g.game?.rematchGameId;
+  useEffect(() => {
+    if (rematchId) router.replace({ pathname: '/online/[gameId]', params: { gameId: rematchId } });
+  }, [rematchId]);
 
   if (!g.game || !g.variant || g.seat === null) {
     return (
@@ -29,6 +36,10 @@ export default function OnlineGameScreen() {
   const { game, seat } = g;
   const info = variantInfo(game.variant);
   const name = (p: Player) => (p === seat ? 'You' : 'Opponent');
+  const askedBy = game.rematchBy ?? [];
+  const iAsked = !!g.uid && askedBy.includes(g.uid);
+  const theyAsked = askedBy.some((u) => u !== g.uid);
+  const rematchLabel = iAsked ? 'Waiting for opponent…' : theyAsked ? 'Accept rematch' : 'Rematch';
 
   let status: string;
   if (game.status === 'finished' && !g.animating) {
@@ -53,12 +64,18 @@ export default function OnlineGameScreen() {
         bottom={seat}
         name={name}
         status={status}
-        notice={g.error ?? (g.animating ? null : g.notice)}
+        notice={
+          g.error ??
+          (game.status === 'finished' && theyAsked && !iAsked ? 'Your opponent wants a rematch!' : g.animating ? null : g.notice)
+        }
         toolbar={
           game.status === 'active' ? (
             <ToolButton label="Resign" onPress={g.resign} />
           ) : (
-            <ToolButton label="Back to lobby" onPress={() => router.replace('/online')} />
+            <>
+              <ToolButton label={rematchLabel} disabled={iAsked} onPress={g.rematch} />
+              <ToolButton label="Home" onPress={() => router.replace('/')} />
+            </>
           )
         }
       />

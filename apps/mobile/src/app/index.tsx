@@ -31,6 +31,15 @@ export default function Home() {
           <Text style={styles.onlineSub}>Get matched with another player</Text>
         </Pressable>
 
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/friends')}
+          style={({ pressed }) => [styles.friends, { borderColor: t.accent, backgroundColor: t.card, opacity: pressed ? 0.8 : 1 }]}
+        >
+          <Text style={[styles.friendsTitle, { color: t.text }]}>Play with a friend</Text>
+          <Text style={[styles.friendsSub, { color: t.muted }]}>Send an invite code over WhatsApp or SMS</Text>
+        </Pressable>
+
         <Text style={[styles.section, { color: t.muted }]}>Play on this device</Text>
 
         {VARIANTS.map((v) => {
@@ -66,7 +75,6 @@ export default function Home() {
           );
         })}
 
-        <Text style={[styles.footer, { color: t.muted }]}>Invite a friend to play is coming soon.</Text>
       </ScrollView>
     </SafeAreaView>
   );
@@ -79,6 +87,9 @@ const styles = StyleSheet.create({
   online: { borderRadius: 16, padding: 18, gap: 2 },
   onlineTitle: { color: '#fff', fontSize: 20, fontWeight: '800' },
   onlineSub: { color: '#fff', fontSize: 14, opacity: 0.9 },
+  friends: { borderRadius: 16, borderWidth: 2, padding: 18, gap: 2 },
+  friendsTitle: { fontSize: 20, fontWeight: '800' },
+  friendsSub: { fontSize: 14 },
   section: { fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5, marginTop: 8 },
   card: { borderRadius: 16, borderWidth: 2, padding: 16 },
   cardTitle: { fontSize: 20, fontWeight: '800' },
@@ -88,5 +99,4 @@ const styles = StyleSheet.create({
   choiceLabel: { fontSize: 13, marginBottom: 8 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 999, borderWidth: 2, minHeight: 44, justifyContent: 'center' },
-  footer: { textAlign: 'center', marginTop: 12, fontSize: 13 },
 });

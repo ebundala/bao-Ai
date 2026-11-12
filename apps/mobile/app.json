@@ -23,7 +23,8 @@
     },
     "scheme": "bao",
     "plugins": [
-      "expo-router"
+      "expo-router",
+      "expo-notifications"
     ],
     "experiments": {
       "typedRoutes": true

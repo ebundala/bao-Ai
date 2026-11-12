@@ -42,6 +42,20 @@ On a physical phone set `EXPO_PUBLIC_EMULATOR_HOST` to your computer's LAN IP
 
 Emulator integration tests: `pnpm --dir functions test:emulator`.
 
+### Push notifications
+
+"Your turn" notifications go through Expo's push service. They need an EAS
+project (`npx eas-cli@latest init` in `apps/mobile`, which sets the project ID)
+and a development or store build: Expo Go on Android has no remote push.
+Until then the app skips push registration silently. The emulators never send
+real pushes.
+
+### Web hosting
+
+`firebase.json` serves the web build from `apps/mobile/dist` and rewrites every
+path to the app, so shared invite links (`https://<site>/join/CODE`) open the
+join screen. Set `EXPO_PUBLIC_WEB_URL` so phones put that https link in invites.
+
 ## Engine API
 
 ```ts

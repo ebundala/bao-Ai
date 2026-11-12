@@ -1,6 +1,7 @@
 import {
   EndReason,
   getVariant,
+  Invite,
   IllegalMoveError,
   Move,
   OnlineGame,
@@ -11,7 +12,7 @@ import {
   variants,
 } from '@bao/engine';
 
-export type { EndReason, OnlineGame, QueueTicket };
+export type { EndReason, Invite, OnlineGame, QueueTicket };
 
 /** Time each player has per move. Running out loses the game. */
 export const TURN_MS = 60_000;
@@ -48,6 +49,8 @@ export function newGame(variant: VariantId, a: string, b: string, now: number, r
     turnDeadline: now + TURN_MS,
     createdAt: now,
     updatedAt: now,
+    rematchBy: [],
+    rematchGameId: null,
   };
 }
 
@@ -141,4 +144,57 @@ export function pairOrWait(waiting: QueueTicket | null, uid: string, now: number
   const fresh = waiting && now - waiting.since <= TICKET_TTL_MS;
   if (waiting && fresh && waiting.uid !== uid) return { kind: 'match', opponent: waiting.uid };
   return { kind: 'wait', ticket: { uid, since: now } };
+}
+
+/** Invites last a day. */
+export const INVITE_TTL_MS = 24 * 60 * 60_000;
+/** No 0/O, 1/I/L: codes get read aloud and typed on phones. */
+export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const CODE_LENGTH = 6;
+
+export function makeInviteCode(random = Math.random): string {
+  let code = '';
+  for (let i = 0; i < CODE_LENGTH; i++) code += CODE_ALPHABET[Math.floor(random() * CODE_ALPHABET.length)];
+  return code;
+}
+
+/** Normalise what a person typed: case, spaces and dashes don't matter. */
+export function normalizeCode(raw: unknown): string {
+  if (typeof raw !== 'string') throw new GameError('invalid-argument', 'Enter an invite code');
+  const code = raw.toUpperCase().replace(/[\s-]/g, '');
+  if (code.length !== CODE_LENGTH || [...code].some((c) => !CODE_ALPHABET.includes(c))) {
+    throw new GameError('invalid-argument', 'That doesn’t look like an invite code');
+  }
+  return code;
+}
+
+export function newInvite(code: string, variant: VariantId, host: string, now: number): Invite {
+  return { code, variant, host, createdAt: now, expiresAt: now + INVITE_TTL_MS, gameId: null };
+}
+
+/** Is this code free to (re)use? Expired, unused invites can be replaced. */
+export const inviteCodeFree = (existing: Invite | null, now: number) => !existing || (existing.gameId === null && now > existing.expiresAt);
+
+/** Checks that `uid` may accept the invite. */
+export function checkJoin(invite: Invite | null, uid: string, now: number): Invite {
+  if (!invite) throw new GameError('not-found', 'No game with that code');
+  if (invite.gameId) throw new GameError('failed-precondition', 'Someone already joined that game');
+  if (now > invite.expiresAt) throw new GameError('failed-precondition', 'That invite has expired');
+  if (invite.host === uid) throw new GameError('failed-precondition', 'That’s your own invite. Send it to a friend!');
+  return invite;
+}
+
+export type RematchOutcome = { game: OnlineGame; start: false } | { game: OnlineGame; start: true; next: OnlineGame };
+
+/** Record a rematch request; when both players have asked, start a new game with seats swapped. */
+export function requestRematch(game: OnlineGame, uid: string, now: number): RematchOutcome {
+  seatOf(game, uid);
+  if (game.status !== 'finished') throw new GameError('failed-precondition', 'The game is still going');
+  if (game.rematchGameId) throw new GameError('failed-precondition', 'The rematch already started');
+  const rematchBy = [...new Set([...(game.rematchBy ?? []), uid])];
+  const updated = { ...game, rematchBy, updatedAt: now };
+  if (rematchBy.length < 2) return { game: updated, start: false };
+  // Swap seats so the other player moves first this time.
+  const next = newGame(game.variant, game.players[1], game.players[0], now, () => 0);
+  return { game: updated, start: true, next };
 }

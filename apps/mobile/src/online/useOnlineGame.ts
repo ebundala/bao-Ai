@@ -2,7 +2,8 @@ import { getVariant, kalah, Move, OnlineGame, Player } from '@bao/engine';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAnimator } from '@/game/useAnimator';
 import { noticeFor } from '@/game/useLocalGame';
-import { claimTimeout, errorText, resign as resignCall, submitMove, watchGame } from './api';
+import { claimTimeout, errorText, requestRematch, resign as resignCall, submitMove, watchGame } from './api';
+import { registerForPush } from './push';
 import { ensureSignedIn } from './firebase';
 
 /** Extra wait after the opponent's deadline before claiming the win, to allow for clock skew. */
@@ -27,11 +28,23 @@ export function useOnlineGame(gameId: string) {
   const claimed = useRef(false);
 
   useEffect(() => {
-    ensureSignedIn().then(setUid, (e) => setError(errorText(e)));
+    ensureSignedIn().then(
+      (id) => {
+        setUid(id);
+        registerForPush();
+      },
+      (e) => setError(errorText(e)),
+    );
   }, []);
 
   useEffect(() => {
     if (!uid) return;
+    // A rematch can reuse this screen with a new gameId: start from a clean slate.
+    setServer(null);
+    setShown(null);
+    setNotice(null);
+    setError(null);
+    claimed.current = false;
     return watchGame(gameId, setServer, (e) => setError(errorText(e)));
   }, [uid, gameId]);
 
@@ -101,6 +114,10 @@ export function useOnlineGame(gameId: string) {
     [shown, variant, animating, pending, myTurn, gameId, server, seat, animate, show],
   );
 
+  const rematch = useCallback(() => {
+    requestRematch({ gameId }).catch((e) => setError(errorText(e)));
+  }, [gameId]);
+
   const resign = useCallback(() => {
     resignCall({ gameId }).catch((e) => setError(errorText(e)));
   }, [gameId]);
@@ -121,5 +138,5 @@ export function useOnlineGame(gameId: string) {
 
   const secondsLeft = shown ? Math.max(0, Math.ceil((shown.turnDeadline - now) / 1000)) : 0;
 
-  return { uid, game: shown, variant, seat, frame, animating, pending, legalMoves, myTurn, secondsLeft, error, notice, play, resign };
+  return { uid, game: shown, variant, seat, frame, animating, pending, legalMoves, myTurn, secondsLeft, error, notice, play, resign, rematch };
 }

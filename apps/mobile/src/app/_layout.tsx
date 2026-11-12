@@ -1,9 +1,11 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useNotificationRouting } from '@/online/notifications';
 import { useTheme } from '@/theme';
 
 export default function RootLayout() {
   const t = useTheme();
+  useNotificationRouting();
   return (
     <>
       <StatusBar style="auto" />

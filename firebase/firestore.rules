@@ -17,7 +17,13 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Everything else (queues, ...) is server-only.
+    // The host watches their invite to learn when a friend joins.
+    match /invites/{code} {
+      allow read: if request.auth != null && request.auth.uid == resource.data.host;
+      allow write: if false;
+    }
+
+    // Everything else (queues, users' push tokens, ...) is server-only.
     match /{document=**} {
       allow read, write: if false;
     }
