@@ -1,18 +1,20 @@
 import { kalah } from './variants/kalah';
 import { oware } from './variants/oware';
 import { baoKujifunza } from './variants/bao/kujifunza';
+import { baoKiswahili, nyumbaWorks } from './variants/bao/kiswahili';
 import type { Variant, VariantId } from './types';
 
 export * from './types';
 export { other, sameMove } from './util';
-export { kalah, oware, baoKujifunza };
+export { kalah, oware, baoKujifunza, baoKiswahili, nyumbaWorks };
 export * as baoBoard from './variants/bao/core';
 
-/** All playable variants. Bao la Kiswahili is added in milestone M3. */
-export const variants: Partial<Record<VariantId, Variant<any>>> = {
+/** All playable variants. */
+export const variants: Record<VariantId, Variant<any>> = {
   kalah,
   oware,
   'bao-kujifunza': baoKujifunza,
+  'bao-kiswahili': baoKiswahili,
 };
 
 export function getVariant(id: VariantId): Variant<any> {

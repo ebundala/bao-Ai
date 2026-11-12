@@ -1,4 +1,4 @@
-import { baoBoard, Variant } from '@bao/engine';
+import { Variant } from '@bao/engine';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import type { Frame } from '@/game/playback';
 import type { VariantInfo } from '@/game/variants';
@@ -11,13 +11,15 @@ interface Props {
   frame: Frame;
   legalPits: Set<number>;
   selectedPit: number | null;
+  /** Pits drawn with a square outline (Bao la Kiswahili nyumba still owned). */
+  squarePits?: Set<number>;
   onPitPress: (pit: number) => void;
 }
 
 const BOARD_PADDING = 10;
 const MAX_BOARD = 760;
 
-export function Board({ info, variant, frame, legalPits, selectedPit, onPitPress }: Props) {
+export function Board({ info, variant, frame, legalPits, selectedPit, squarePits, onPitPress }: Props) {
   const t = useTheme();
   const { width } = useWindowDimensions();
   const cols = info.rows[0]!.length + (info.stores ? 2 : 0);
@@ -25,8 +27,6 @@ export function Board({ info, variant, frame, legalPits, selectedPit, onPitPress
   const avail = Math.min(width - 32, MAX_BOARD) - BOARD_PADDING * 2 - 6 - (info.stores ? 8 : 0);
   const size = Math.floor(avail / cols);
   const isBao = info.id.startsWith('bao');
-  // Only Bao la Kiswahili has a nyumba (house) pit.
-  const nyumba = info.id === 'bao-kiswahili' ? new Set([baoBoard.nyumbaPit(0), baoBoard.nyumbaPit(1)]) : new Set<number>();
 
   const store = (player: 0 | 1) => (
     <View style={[styles.store, { width: size, backgroundColor: t.pit, borderColor: t.pitRim }]}>
@@ -56,7 +56,7 @@ export function Board({ info, variant, frame, legalPits, selectedPit, onPitPress
                 selected={selectedPit === pit}
                 active={frame.active === pit}
                 captured={frame.captured === pit}
-                square={nyumba.has(pit)}
+                square={squarePits?.has(pit)}
                 label={`${variant.owner(pit) === 0 ? 'South' : 'North'} pit ${pit}`}
                 onPress={legalPits.has(pit) ? () => onPitPress(pit) : undefined}
               />

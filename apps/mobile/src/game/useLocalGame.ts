@@ -1,5 +1,5 @@
 import { chooseMove, Level } from '@bao/ai';
-import { GameState, getVariant, Move, Player, VariantId } from '@bao/engine';
+import { GameEvent, GameState, getVariant, Move, Player, VariantId } from '@bao/engine';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Frame, framesFromEvents } from './playback';
 
@@ -17,12 +17,24 @@ const restFrame = (s: GameState): Frame => ({
   captured: null,
 });
 
+/** Notable things that happened in a move, worth announcing. */
+function noticeFor(events: GameEvent[], vsAi: boolean): string | null {
+  const who = (p: Player) => (vsAi ? (p === AI_PLAYER ? 'The computer' : 'You') : p === 0 ? 'South' : 'North');
+  const notes: string[] = [];
+  for (const e of events) {
+    if (e.type === 'nyumbaLost') notes.push(`${who(e.player)} lost ${vsAi && e.player !== AI_PLAYER ? 'your' : 'their'} nyumba`);
+    if (e.type === 'phase' && e.phase === 'mtaji') notes.push('Stores are empty: the mtaji stage begins');
+  }
+  return notes.length ? notes.join(' · ') : null;
+}
+
 export function useLocalGame(variantId: VariantId, opponent: Opponent) {
   const variant = useMemo(() => getVariant(variantId), [variantId]);
   const [state, setState] = useState<GameState>(() => variant.initialState());
   const [frame, setFrame] = useState<Frame>(() => restFrame(state));
   const [animating, setAnimating] = useState(false);
   const [history, setHistory] = useState<GameState[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const stop = () => {
@@ -37,6 +49,7 @@ export function useLocalGame(variantId: VariantId, opponent: Opponent) {
       const { state: next, events } = variant.applyMove(state, move);
       const frames = framesFromEvents(state, events, next);
       setHistory((h) => [...h, state]);
+      setNotice(noticeFor(events, opponent.kind === 'ai'));
       setAnimating(true);
       let i = 0;
       const step = () => {
@@ -51,7 +64,7 @@ export function useLocalGame(variantId: VariantId, opponent: Opponent) {
       };
       step();
     },
-    [animating, state, variant],
+    [animating, state, variant, opponent.kind],
   );
 
   const isAiTurn = opponent.kind === 'ai' && state.toMove === AI_PLAYER && state.winner === null;
@@ -74,6 +87,7 @@ export function useLocalGame(variantId: VariantId, opponent: Opponent) {
     setState(s);
     setFrame(restFrame(s));
     setHistory([]);
+    setNotice(null);
     setAnimating(false);
   }, [variant]);
 
@@ -87,9 +101,22 @@ export function useLocalGame(variantId: VariantId, opponent: Opponent) {
       if (target.toMove === AI_PLAYER) return;
     }
     setHistory(h);
+    setNotice(null);
     setState(target);
     setFrame(restFrame(target));
   }, [animating, history, opponent.kind]);
 
-  return { variant, state, frame, animating, legalMoves, isAiTurn, play, restart, undo, canUndo: history.length > 0 && !animating };
+  return {
+    variant,
+    state,
+    frame,
+    animating,
+    legalMoves,
+    isAiTurn,
+    notice,
+    play,
+    restart,
+    undo,
+    canUndo: history.length > 0 && !animating,
+  };
 }

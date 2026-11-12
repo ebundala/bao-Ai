@@ -21,7 +21,7 @@ function match(v: Variant<any>, south: Level, north: Level, seed: number): GameS
   return s;
 }
 
-describe.each(['kalah', 'oware', 'bao-kujifunza'] as VariantId[])('%s bots', (id) => {
+describe.each(['kalah', 'oware', 'bao-kujifunza', 'bao-kiswahili'] as VariantId[])('%s bots', (id) => {
   const v = getVariant(id);
 
   it('always play legal moves', () => {

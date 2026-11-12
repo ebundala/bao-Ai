@@ -1,5 +1,5 @@
 import type { Level } from '@bao/ai';
-import type { Move, VariantId } from '@bao/engine';
+import { baoBoard, Move, VariantId } from '@bao/engine';
 import * as Haptics from 'expo-haptics';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
@@ -25,6 +25,15 @@ export default function GameScreen() {
   const game = useLocalGame(variantId, opponent);
   const { state, frame, legalMoves, isAiTurn, animating } = game;
   const [selected, setSelected] = useState<number | null>(null);
+
+  // The nyumba keeps its square outline only while its owner still has it.
+  const squarePits = useMemo(() => {
+    const set = new Set<number>();
+    if (variantId === 'bao-kiswahili') {
+      for (const p of [0, 1] as const) if (state.meta[`nyumba${p}`]) set.add(baoBoard.nyumbaPit(p));
+    }
+    return set;
+  }, [variantId, state.meta]);
 
   const legalPits = useMemo(() => new Set(legalMoves.map((m) => m.pit)), [legalMoves]);
   const options = selected === null ? [] : legalMoves.filter((m) => m.pit === selected);
@@ -66,6 +75,8 @@ export default function GameScreen() {
   }
 
   const sideColor = state.toMove === 0 ? t.south : t.north;
+  const extra = (p: 0 | 1) =>
+    info.stores ? ` · ${frame.stores[p]}` : info.stock && frame.stores[p] > 0 ? ` · ${frame.stores[p]} in store` : '';
 
   return (
     <ScrollView contentContainerStyle={styles.page}>
@@ -77,9 +88,15 @@ export default function GameScreen() {
         </Text>
       </View>
 
+      {game.notice && !animating && (
+        <Text style={[styles.notice, { color: t.accent }]} accessibilityLiveRegion="polite">
+          {game.notice}
+        </Text>
+      )}
+
       <Text style={[styles.sideLabel, { color: t.north }]}>
         {name(1)}
-        {info.stores ? ` · ${frame.stores[1]}` : ''}
+        {extra(1)}
       </Text>
       <Board
         info={info}
@@ -87,16 +104,17 @@ export default function GameScreen() {
         frame={frame}
         legalPits={legalPits}
         selectedPit={selected}
+        squarePits={squarePits}
         onPitPress={onPitPress}
       />
       <Text style={[styles.sideLabel, { color: t.south }]}>
         {name(0)}
-        {info.stores ? ` · ${frame.stores[0]}` : ''}
+        {extra(0)}
       </Text>
 
       {options.length > 1 && (
         <View style={styles.options}>
-          <Text style={{ color: t.muted }}>Choose a direction</Text>
+          <Text style={{ color: t.muted }}>Choose how to play this pit</Text>
           <View style={styles.optionRow}>
             {options.map((m, i) => (
               <Pressable
@@ -105,7 +123,7 @@ export default function GameScreen() {
                 onPress={() => choose(m)}
                 style={({ pressed }) => [styles.option, { backgroundColor: t.accent, opacity: pressed ? 0.7 : 1 }]}
               >
-                <Text style={styles.optionText}>{moveLabel(m, state.toMove)}</Text>
+                <Text style={styles.optionText}>{moveLabel(m, state)}</Text>
               </Pressable>
             ))}
           </View>
@@ -139,6 +157,7 @@ const styles = StyleSheet.create({
   status: { borderWidth: 2, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 16, minWidth: 220, alignItems: 'center' },
   statusText: { fontSize: 17, fontWeight: '700' },
   sideLabel: { fontSize: 15, fontWeight: '800' },
+  notice: { fontSize: 14, fontWeight: '700', textAlign: 'center' },
   options: { alignItems: 'center', gap: 8 },
   optionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' },
   option: { borderRadius: 999, paddingHorizontal: 18, paddingVertical: 10, minHeight: 44, justifyContent: 'center' },

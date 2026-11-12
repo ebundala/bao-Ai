@@ -9,7 +9,7 @@ function rng(seed: number) {
   };
 }
 
-describe.each(['kalah', 'oware', 'bao-kujifunza'] as VariantId[])('%s playback', (id) => {
+describe.each(['kalah', 'oware', 'bao-kujifunza', 'bao-kiswahili'] as VariantId[])('%s playback', (id) => {
   it('every frame conserves seeds and the last frame equals the engine state', () => {
     const v = getVariant(id);
     const rand = rng(7);

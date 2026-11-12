@@ -1,13 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GameState, getVariant, Variant, VariantId } from '../src';
-
-/** Small deterministic PRNG so failures are reproducible. */
-export function rng(seed: number) {
-  return () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 2 ** 32;
-  };
-}
+import { rng } from './helpers';
 
 const total = (s: GameState) => s.pits.reduce((a, b) => a + b, 0) + s.stores[0] + s.stores[1];
 
@@ -30,7 +23,7 @@ function playout(v: Variant<any>, seed: number, maxPly = 1000) {
   return s;
 }
 
-const ids: VariantId[] = ['kalah', 'oware', 'bao-kujifunza'];
+const ids: VariantId[] = ['kalah', 'oware', 'bao-kujifunza', 'bao-kiswahili'];
 
 describe.each(ids)('%s random playouts', (id) => {
   const v = getVariant(id);

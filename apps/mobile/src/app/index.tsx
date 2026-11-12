@@ -55,7 +55,7 @@ export default function Home() {
           );
         })}
 
-        <Text style={[styles.footer, { color: t.muted }]}>Online play and Bao la Kiswahili are coming soon.</Text>
+        <Text style={[styles.footer, { color: t.muted }]}>Online play with friends is coming soon.</Text>
       </ScrollView>
     </SafeAreaView>
   );

@@ -35,6 +35,12 @@ export interface Move {
   dir?: Dir;
   /** Bao: which kichwa to sow captured seeds from when the choice is free. */
   kichwa?: 'L' | 'R';
+  /**
+   * Bao la Kiswahili namua: if a capturing move's sowing ends in your own
+   * working nyumba, true = keep sowing from it (safari, which ends the
+   * nyumba's special status), false/absent = stop there.
+   */
+  safari?: boolean;
 }
 
 /** Fine-grained events, in order, so the UI can animate exactly what happened. */

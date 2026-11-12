@@ -12,7 +12,12 @@ export function cloneState(s: GameState): GameState {
 }
 
 export function sameMove(a: Move, b: Move): boolean {
-  return a.pit === b.pit && (a.dir ?? null) === (b.dir ?? null) && (a.kichwa ?? null) === (b.kichwa ?? null);
+  return (
+    a.pit === b.pit &&
+    (a.dir ?? null) === (b.dir ?? null) &&
+    (a.kichwa ?? null) === (b.kichwa ?? null) &&
+    (a.safari ?? false) === (b.safari ?? false)
+  );
 }
 
 /** Returns the canonical legal move matching `move`, or throws. */

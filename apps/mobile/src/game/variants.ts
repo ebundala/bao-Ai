@@ -1,4 +1,4 @@
-import { baoBoard, Move, VariantId } from '@bao/engine';
+import { baoBoard, GameState, Move, nyumbaWorks, VariantId } from '@bao/engine';
 
 export interface VariantInfo {
   id: VariantId;
@@ -9,6 +9,8 @@ export interface VariantInfo {
   rows: number[][];
   /** Show a store at each end (Kalah/Oware captures). */
   stores: boolean;
+  /** Seeds still in hand off-board (Bao la Kiswahili namua stock). */
+  stock?: boolean;
 }
 
 const range = (from: number, to: number) => {
@@ -18,6 +20,15 @@ const range = (from: number, to: number) => {
 const baoRow = (y: number) => range(0, 7).map((x) => baoBoard.pitIndex(x, y));
 
 export const VARIANTS: VariantInfo[] = [
+  {
+    id: 'bao-kiswahili',
+    title: 'Bao la Kiswahili',
+    origin: 'Tanzania · Kenya',
+    blurb: 'The master’s game. Namua from the store, then mtaji. Guard your nyumba.',
+    rows: [baoRow(3), baoRow(2), baoRow(1), baoRow(0)],
+    stores: false,
+    stock: true,
+  },
   {
     id: 'bao-kujifunza',
     title: 'Bao la Kujifunza',
@@ -46,17 +57,24 @@ export const VARIANTS: VariantInfo[] = [
 
 export const variantInfo = (id: VariantId) => VARIANTS.find((v) => v.id === id)!;
 
-/** Short label for a Bao move option: which way the first seed travels on screen. */
-export function moveLabel(move: Move, owner: 0 | 1): string {
+/** Short label for a Bao move option, e.g. "Sow →" or "Capture, safari". */
+export function moveLabel(move: Move, state: GameState): string {
   const parts: string[] = [];
+  const me = state.toMove;
+  const namua = state.variant === 'bao-kiswahili' && state.stores[me] > 0;
   if (move.dir) {
-    const { pitX, pitY, ringToPit, pitToRing } = baoBoard;
-    const next = ringToPit(owner, pitToRing(move.pit) + move.dir);
+    const { pitX, pitY, ringToPit, pitToRing, nyumbaPit } = baoBoard;
+    const next = ringToPit(me, pitToRing(move.pit) + move.dir);
     const dx = pitX(next) - pitX(move.pit);
     const dy = pitY(next) - pitY(move.pit);
     // Higher y is drawn nearer the top of the screen.
-    parts.push(`Sow ${dx > 0 ? '→' : dx < 0 ? '←' : dy > 0 ? '↑' : '↓'}`);
+    const arrow = dx > 0 ? '→' : dx < 0 ? '←' : dy > 0 ? '↑' : '↓';
+    const tax = namua && move.pit === nyumbaPit(me) && nyumbaWorks(state, me);
+    parts.push(tax ? `Tax nyumba, sow ${arrow}` : `Sow ${arrow}`);
+  } else {
+    parts.push('Capture');
   }
-  if (move.kichwa) parts.push(move.kichwa === 'L' ? 'capture sown from the left' : 'capture sown from the right');
+  if (move.kichwa) parts.push(move.kichwa === 'L' ? 'sow from the left' : 'sow from the right');
+  if (move.safari) parts.push('safari');
   return parts.join(', ');
 }

@@ -93,15 +93,18 @@ export const capturesAt = (s: GameState, pit: number) =>
   isFront(pit) && s.pits[pit]! > 1 && s.pits[opposite(pit)]! > 0;
 
 export interface SowOptions {
-  /** Called after seeds are taken from `from` (Bao la Kiswahili tracks nyumba loss). */
-  onCapture?: (s: GameState, from: number) => void;
+  /** A capture already happened this turn (namua placement capture), so later middle captures keep direction. */
+  firstCaptureDone?: boolean;
   /** Return true to end the turn instead of relay-sowing from `pit` (namua nyumba stop). */
   stopAt?: (pit: number) => boolean;
 }
 
+/** Why a sowing sequence ended. */
+export type SowEnd = 'empty' | 'stopped' | 'limit';
+
 /**
- * Mtaji-style continuation after the first seeds have been sown and the last
- * seed landed in `last`. Handles capture chains (if `capturing`) and relay
+ * Mtaji-style continuation after seeds have been sown and the last seed
+ * landed in `last`. Handles capture chains (if `capturing`) and relay
  * sowing (endelea). Mutates `s`.
  */
 export function continueSowing(
@@ -113,31 +116,30 @@ export function continueSowing(
   kichwaChoice: 'L' | 'R' | undefined,
   events: GameEvent[],
   opts: SowOptions = {},
-): void {
-  const { onCapture, stopAt } = opts;
-  let firstCapture = true;
+): SowEnd {
+  const { stopAt } = opts;
+  let firstCapture = !opts.firstCaptureDone;
   for (let steps = 0; steps < MAX_SOW_STEPS; steps++) {
-    if (s.pits[last]! <= 1) return; // landed in an empty pit: turn over
+    if (s.pits[last]! <= 1) return 'empty'; // landed in an empty pit: turn over
     if (capturing && capturesAt(s, last)) {
       const from = opposite(last);
       const count = s.pits[from]!;
       s.pits[from] = 0;
       events.push({ type: 'capture', from, count, player: me });
-      onCapture?.(s, from);
       const k = captureKichwa(last, dir, firstCapture, kichwaChoice) ?? 'L';
       firstCapture = false;
       dir = kichwaDir(k);
       last = sowRing(s, me, kichwaPit(me, k), count, dir, true, events);
       continue;
     }
-    if (stopAt?.(last)) return;
+    if (stopAt?.(last)) return 'stopped';
     const hand = s.pits[last]!;
     s.pits[last] = 0;
     events.push({ type: 'pick', pit: last, count: hand });
     last = sowRing(s, me, last, hand, dir, false, events);
   }
+  return 'limit';
 }
-
 
 /** Mtaji-stage legal moves (no seeds in store). Used by Kujifunza and Kiswahili. */
 export function mtajiMoves(s: GameState): Move[] {
