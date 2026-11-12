@@ -4,7 +4,9 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Pit } from '@/components/Pit';
 import { BOARD_COLORS } from '@/game/themes';
+import { useT } from '@/i18n';
 import { useMonetize } from '@/monetize/context';
+import { track } from '@/monitoring/analytics';
 import type { StoreItem } from '@/monetize/purchases.types';
 import { BoardColorsOverride, equippedTheme, useAccount } from '@/online/account';
 import { buyTheme, equipTheme, errorText } from '@/online/api';
@@ -28,6 +30,7 @@ function Preview({ id }: { id: ThemeId }) {
 
 export default function ShopScreen() {
   const t = useTheme();
+  const tr = useT();
   const { wallet, online } = useAccount();
   const m = useMonetize();
   const [shopBusy, setShopBusy] = useState(false);
@@ -44,7 +47,8 @@ export default function ShopScreen() {
       if (owned.has(id)) await equipTheme({ theme: id });
       else {
         await buyTheme({ theme: id });
-        setMessage(`${THEMES[id].name} is yours!`);
+        track('board bought', { theme: id });
+        setMessage(tr('shop.yours', { name: THEMES[id].name }));
       }
     } catch (e) {
       setMessage(errorText(e));
@@ -73,23 +77,23 @@ export default function ShopScreen() {
       onPress={() => run(() => m.buy(item))}
       style={[styles.getRow, { borderColor: t.border, opacity: item.kind === 'noAds' && m.adsRemoved ? 0.5 : 1 }]}
     >
-      <Text style={[styles.getTitle, { color: t.text }]}>{item.kind === 'noAds' && m.adsRemoved ? 'Ads removed' : item.title}</Text>
+      <Text style={[styles.getTitle, { color: t.text }]}>{item.kind === 'noAds' && m.adsRemoved ? tr('shop.adsRemoved') : item.title}</Text>
       <Text style={{ color: t.accent, fontWeight: '800' }}>{item.price}</Text>
     </Pressable>
   );
 
   return (
     <ScrollView contentContainerStyle={styles.page}>
-      <Stack.Screen options={{ title: 'Boards' }} />
-      <Text style={[styles.coins, { color: t.text }]} accessibilityLabel={`You have ${coins} coins`}>
+      <Stack.Screen options={{ title: tr('shop.title') }} />
+      <Text style={[styles.coins, { color: t.text }]} accessibilityLabel={tr('shop.have', { n: coins })}>
         🪙 {coins}
       </Text>
-      <Text style={{ color: t.muted }}>Earn coins by playing online and with the daily bonus.</Text>
+      <Text style={{ color: t.muted }}>{tr('shop.earn')}</Text>
       {message && <Text style={{ color: t.accent, fontWeight: '700' }}>{message}</Text>}
 
       {online && (m.adsReady || m.items.length > 0) && (
         <View style={[styles.getCard, { backgroundColor: t.card, borderColor: t.border }]}>
-          <Text style={[styles.name, { color: t.text }]}>Get coins</Text>
+          <Text style={[styles.name, { color: t.text }]}>{tr('shop.getCoins')}</Text>
           {m.adsReady && (
             <Pressable
               accessibilityRole="button"
@@ -97,14 +101,14 @@ export default function ShopScreen() {
               onPress={() => run(m.watchAdForCoins)}
               style={[styles.getRow, { borderColor: t.border }]}
             >
-              <Text style={[styles.getTitle, { color: t.text }]}>Watch an ad</Text>
+              <Text style={[styles.getTitle, { color: t.text }]}>{tr('shop.watchAd')}</Text>
               <Text style={{ color: t.accent, fontWeight: '800' }}>+25</Text>
             </Pressable>
           )}
           {m.items.map(storeButton)}
           {m.items.length > 0 && (
             <Pressable accessibilityRole="button" onPress={() => run(m.restore)} style={styles.restore}>
-              <Text style={{ color: t.muted, fontWeight: '700' }}>Restore purchases</Text>
+              <Text style={{ color: t.muted, fontWeight: '700' }}>{tr('shop.restore')}</Text>
             </Pressable>
           )}
         </View>
@@ -115,7 +119,7 @@ export default function ShopScreen() {
         const on = equipped === id;
         const price = THEMES[id].price;
         const short = !has && coins < price;
-        const label = on ? 'In use' : has ? 'Use' : `Buy · ${price}`;
+        const label = on ? tr('shop.inUse') : has ? tr('shop.use') : tr('shop.buy', { price });
         return (
           <View key={id} style={[styles.card, { backgroundColor: t.card, borderColor: on ? t.accent : t.border }]}>
             <Preview id={id} />

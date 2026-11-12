@@ -1,6 +1,7 @@
 import { COIN_PACKS, NO_ADS_ENTITLEMENT } from '@bao/engine';
 import { Platform } from 'react-native';
 import Purchases, { CustomerInfo, PurchasesPackage } from 'react-native-purchases';
+import { t } from '@/i18n';
 import type { StoreItem } from './purchases.types';
 
 /** RevenueCat public SDK keys. Without one, purchases stay switched off. */
@@ -40,7 +41,7 @@ export async function loadStore(): Promise<{ items: StoreItem[]; adsRemoved: boo
     items.push({
       id,
       kind: coins ? 'coins' : 'noAds',
-      title: coins ? `${coins} coins` : 'Remove ads',
+      title: coins ? t('shop.coinPack', { n: coins }) : t('shop.removeAds'),
       price: pkg.product.priceString,
       coins,
     });

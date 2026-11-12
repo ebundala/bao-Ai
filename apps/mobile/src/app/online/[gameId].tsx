@@ -4,21 +4,35 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { GameView, ToolButton } from '@/components/GameView';
 import { variantInfo } from '@/game/variants';
+import { useT } from '@/i18n';
 import { useMonetize } from '@/monetize/context';
+import { track } from '@/monitoring/analytics';
 import { addFriend, errorText } from '@/online/api';
 import { useOnlineGame } from '@/online/useOnlineGame';
 import { useTheme } from '@/theme';
 
-const REASON = { timeout: ' on time', resign: ' by resignation', normal: '' } as const;
 
 export default function OnlineGameScreen() {
   const t = useTheme();
+  const tr = useT();
   const { gameId } = useLocalSearchParams<{ gameId: string }>();
   const g = useOnlineGame(gameId);
   const [friendNote, setFriendNote] = useState<string | null>(null);
   const { afterGame } = useMonetize();
 
   // Both players asked for a rematch: follow them into the new game.
+  const finished = g.game?.status === 'finished';
+  useEffect(() => {
+    if (!finished || !g.game || g.seat === null) return;
+    const w = g.game.winner;
+    track('game finished', {
+      variant: g.game.variant,
+      mode: 'online',
+      result: w === 'draw' ? 'draw' : w === g.seat ? 'win' : 'loss',
+      reason: g.game.endReason ?? 'normal',
+    });
+  }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const rematchId = g.game?.rematchGameId;
   useEffect(() => {
     if (rematchId) router.replace({ pathname: '/online/[gameId]', params: { gameId: rematchId } });
@@ -27,7 +41,7 @@ export default function OnlineGameScreen() {
   if (!g.game || !g.variant || g.seat === null) {
     return (
       <View style={[styles.center, { backgroundColor: t.bg }]}>
-        <Stack.Screen options={{ title: 'Online game' }} />
+        <Stack.Screen options={{ title: tr('online.title') }} />
         {g.error ? (
           <Text style={{ color: t.capture, textAlign: 'center' }}>{g.error}</Text>
         ) : (
@@ -40,37 +54,46 @@ export default function OnlineGameScreen() {
   const { game, seat } = g;
   const info = variantInfo(game.variant);
   const other: Player = seat === 0 ? 1 : 0;
-  const opponentName = game.names?.[other] ?? 'Opponent';
+  const opponentName = game.names?.[other] ?? tr('game.opponent');
   const rating = (p: Player) => {
     const r = game.ratings?.[p];
     if (r === undefined) return '';
     const d = game.ratingDelta?.[p];
     return d === undefined || d === null ? ` (${r})` : ` (${r + d}, ${d >= 0 ? '+' : ''}${d})`;
   };
-  const name = (p: Player) => (p === seat ? 'You' : opponentName) + rating(p);
+  const name = (p: Player) => (p === seat ? tr('game.you') : opponentName) + rating(p);
   const befriend = () =>
     addFriend({ gameId }).then(
-      (f) => setFriendNote(`${f.name} added to your friends`),
+      (f) => setFriendNote(tr('game.friendAdded', { name: f.name })),
       (e) => setFriendNote(errorText(e)),
     );
   const askedBy = game.rematchBy ?? [];
   const iAsked = !!g.uid && askedBy.includes(g.uid);
   const theyAsked = askedBy.some((u) => u !== g.uid);
-  const rematchLabel = iAsked ? 'Waiting for opponent…' : theyAsked ? 'Accept rematch' : 'Rematch';
+  const rematchLabel = tr(iAsked ? 'game.waitingOpponent' : theyAsked ? 'game.acceptRematch' : 'game.rematch');
 
   let status: string;
   if (game.status === 'finished' && !g.animating) {
-    const reason = REASON[game.endReason ?? 'normal'];
-    status = game.winner === 'draw' ? 'Draw!' : game.winner === seat ? `You win${reason}!` : `You lost${reason}`;
+    const why = game.endReason === 'timeout' || game.endReason === 'resign' ? tr(`reason.${game.endReason}`) : null;
+    status =
+      game.winner === 'draw'
+        ? tr('game.draw')
+        : game.winner === seat
+          ? why
+            ? tr('game.youWinReason', { reason: why })
+            : tr('game.youWin')
+          : why
+            ? tr('game.youLostReason', { reason: why })
+            : tr('game.youLost');
   } else if (g.animating) {
-    status = g.frame.hand > 0 ? `Sowing… ${g.frame.hand} in hand` : 'Sowing…';
+    status = g.frame.hand > 0 ? tr('game.sowingHand', { n: g.frame.hand }) : tr('game.sowing');
   } else {
-    status = `${g.myTurn ? 'Your turn' : 'Opponent’s turn'} · ${g.secondsLeft}s`;
+    status = `${tr(g.myTurn ? 'game.yourTurn' : 'game.opponentTurn')} · ${g.secondsLeft}s`;
   }
 
   return (
     <>
-      <Stack.Screen options={{ title: `${info.title} · online` }} />
+      <Stack.Screen options={{ title: tr('game.onlineTitle', { title: info.title }) }} />
       <GameView
         info={info}
         variant={g.variant}
@@ -84,17 +107,17 @@ export default function OnlineGameScreen() {
         notice={
           g.error ??
           friendNote ??
-          (game.status === 'finished' && theyAsked && !iAsked ? 'Your opponent wants a rematch!' : g.animating ? null : g.notice)
+          (game.status === 'finished' && theyAsked && !iAsked ? tr('game.wantsRematch') : g.animating ? null : g.notice)
         }
         toolbar={
           game.status === 'active' ? (
-            <ToolButton label="Resign" onPress={g.resign} />
+            <ToolButton label={tr('game.resign')} onPress={g.resign} />
           ) : (
             <>
               <ToolButton label={rematchLabel} disabled={iAsked} onPress={g.rematch} />
-              <ToolButton label="Add friend" disabled={!!friendNote} onPress={befriend} />
+              <ToolButton label={tr('game.addFriend')} disabled={!!friendNote} onPress={befriend} />
               <ToolButton
-                label="Home"
+                label={tr('game.home')}
                 onPress={() => {
                   afterGame();
                   router.dismissTo('/');

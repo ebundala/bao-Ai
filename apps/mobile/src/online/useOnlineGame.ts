@@ -1,6 +1,7 @@
 import { getVariant, kalah, Move, OnlineGame, Player } from '@bao/engine';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAnimator } from '@/game/useAnimator';
+import { t } from '@/i18n';
 import { noticeFor } from '@/game/useLocalGame';
 import { claimTimeout, errorText, requestRematch, resign as resignCall, submitMove, watchGame } from './api';
 import { registerForPush } from './push';
@@ -72,7 +73,7 @@ export function useOnlineGame(gameId: string) {
       setNotice(
         noticeFor(
           server.lastEvents,
-          (p) => (p === seat ? 'You' : 'Your opponent'),
+          (p) => t(p === seat ? 'game.you' : 'who.yourOpponent'),
           (p) => p === seat,
         ),
       );
@@ -99,7 +100,7 @@ export function useOnlineGame(gameId: string) {
         status: next.winner !== null ? 'finished' : 'active',
       };
       setError(null);
-      setNotice(noticeFor(events, (p) => (p === seat ? 'You' : 'Your opponent'), (p) => p === seat));
+      setNotice(noticeFor(events, (p) => t(p === seat ? 'game.you' : 'who.yourOpponent'), (p) => p === seat));
       setPending(true);
       animate(shown.state, events, next, () => setShown(optimistic));
       submitMove({ gameId, move, expectedSeq: shown.seq })

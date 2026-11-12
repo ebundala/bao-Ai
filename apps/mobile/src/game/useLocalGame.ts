@@ -1,6 +1,7 @@
 import { chooseMove, Level } from '@bao/ai';
 import { GameEvent, GameState, getVariant, Move, Player, VariantId } from '@bao/engine';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { t } from '@/i18n';
 import { useAnimator } from './useAnimator';
 
 export type Opponent = { kind: 'ai'; level: Level } | { kind: 'local' };
@@ -12,8 +13,10 @@ export const AI_PLAYER: Player = 1;
 export function noticeFor(events: GameEvent[], who: (p: Player) => string, mine: (p: Player) => boolean): string | null {
   const notes: string[] = [];
   for (const e of events) {
-    if (e.type === 'nyumbaLost') notes.push(`${who(e.player)} lost ${mine(e.player) ? 'your' : 'their'} nyumba`);
-    if (e.type === 'phase' && e.phase === 'mtaji') notes.push('Stores are empty: the mtaji stage begins');
+    if (e.type === 'nyumbaLost') {
+      notes.push(t(mine(e.player) ? 'notice.lostYourNyumba' : 'notice.lostTheirNyumba', { who: who(e.player) }));
+    }
+    if (e.type === 'phase' && e.phase === 'mtaji') notes.push(t('notice.mtaji'));
   }
   return notes.length ? notes.join(' · ') : null;
 }
@@ -34,7 +37,7 @@ export function useLocalGame(variantId: VariantId, opponent: Opponent) {
       setNotice(
         noticeFor(
           events,
-          (p) => (vsAi ? (p === AI_PLAYER ? 'The computer' : 'You') : p === 0 ? 'South' : 'North'),
+          (p) => (vsAi ? t(p === AI_PLAYER ? 'who.theComputer' : 'game.you') : t(p === 0 ? 'game.south' : 'game.north')),
           (p) => vsAi && p !== AI_PLAYER,
         ),
       );

@@ -2,6 +2,8 @@ import type { Profile, ThemeId, Wallet } from '@bao/engine';
 import { createContext, ReactNode, useContext, useEffect, useState } from 'react';
 import { BOARD_COLORS, BoardColors } from '@/game/themes';
 import { watchProfile, watchWallet } from './api';
+import { identify } from '@/monitoring/analytics';
+import { setCrashUser } from '@/monitoring/sentry';
 import { ensureSignedIn } from './firebase';
 
 interface Account {
@@ -26,6 +28,8 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       (id) => {
         setUid(id);
         setOnline(true);
+        identify(id);
+        setCrashUser(id);
       },
       () => setOnline(false),
     );

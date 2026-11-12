@@ -3,6 +3,8 @@ import { router, Stack } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { VARIANTS } from '@/game/variants';
+import { useT } from '@/i18n';
+import { track } from '@/monitoring/analytics';
 import { errorText, joinQueue, leaveQueue, watchTicket } from '@/online/api';
 import { ensureSignedIn, usingEmulators } from '@/online/firebase';
 import { useTheme } from '@/theme';
@@ -12,6 +14,7 @@ const BOT_OFFER_MS = 30_000;
 
 export default function OnlineLobby() {
   const t = useTheme();
+  const tr = useT();
   const [variant, setVariant] = useState<VariantId>(VARIANTS[0]!.id);
   const [searching, setSearching] = useState(false);
   const [waited, setWaited] = useState(0);
@@ -27,6 +30,7 @@ export default function OnlineLobby() {
   };
 
   const goToGame = (gameId: string) => {
+    track('online matched', { variant, waitedSeconds: Math.floor(waited / 1000) });
     queued.current = null;
     waitingSince.current = null;
     setSearching(false);
@@ -97,8 +101,8 @@ export default function OnlineLobby() {
 
   return (
     <ScrollView contentContainerStyle={styles.page}>
-      <Stack.Screen options={{ title: 'Play online' }} />
-      <Text style={[styles.label, { color: t.muted }]}>Game</Text>
+      <Stack.Screen options={{ title: tr('lobby.title') }} />
+      <Text style={[styles.label, { color: t.muted }]}>{tr('lobby.game')}</Text>
       <View style={styles.chips}>
         {VARIANTS.map((v) => {
           const on = v.id === variant;
@@ -120,25 +124,25 @@ export default function OnlineLobby() {
       {searching ? (
         <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>
           <ActivityIndicator color={t.accent} />
-          <Text style={[styles.waiting, { color: t.text }]}>Looking for an opponent… {Math.floor(waited / 1000)}s</Text>
+          <Text style={[styles.waiting, { color: t.text }]}>{tr('lobby.looking', { n: Math.floor(waited / 1000) })}</Text>
           {waited >= BOT_OFFER_MS && (
             <Pressable accessibilityRole="button" onPress={playBot} style={[styles.primary, { backgroundColor: t.accent }]}>
-              <Text style={styles.primaryText}>Play the computer instead</Text>
+              <Text style={styles.primaryText}>{tr('lobby.playBot')}</Text>
             </Pressable>
           )}
           <Pressable accessibilityRole="button" onPress={cancel} style={styles.secondary}>
-            <Text style={{ color: t.accent, fontWeight: '700' }}>Cancel</Text>
+            <Text style={{ color: t.accent, fontWeight: '700' }}>{tr('lobby.cancel')}</Text>
           </Pressable>
         </View>
       ) : (
         <Pressable accessibilityRole="button" onPress={find} style={[styles.primary, { backgroundColor: t.accent }]}>
-          <Text style={styles.primaryText}>Find an opponent</Text>
+          <Text style={styles.primaryText}>{tr('lobby.find')}</Text>
         </Pressable>
       )}
 
       {error && <Text style={{ color: t.capture, textAlign: 'center' }}>{error}</Text>}
       {usingEmulators && (
-        <Text style={[styles.hint, { color: t.muted }]}>Development mode: using local Firebase emulators.</Text>
+        <Text style={[styles.hint, { color: t.muted }]}>{tr('lobby.dev')}</Text>
       )}
     </ScrollView>
   );

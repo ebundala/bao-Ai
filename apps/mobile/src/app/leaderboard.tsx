@@ -3,12 +3,14 @@ import { Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { VARIANTS } from '@/game/variants';
+import { useT } from '@/i18n';
 import { useAccount } from '@/online/account';
 import { errorText, fetchLeaderboard, LeaderboardRow } from '@/online/api';
 import { useTheme } from '@/theme';
 
 export default function LeaderboardScreen() {
   const t = useTheme();
+  const tr = useT();
   const { uid, online } = useAccount();
   const [variant, setVariant] = useState<VariantId>(VARIANTS[0]!.id);
   const [rows, setRows] = useState<LeaderboardRow[] | null>(null);
@@ -30,7 +32,7 @@ export default function LeaderboardScreen() {
 
   return (
     <View style={[styles.page, { backgroundColor: t.bg }]}>
-      <Stack.Screen options={{ title: 'Leaderboard' }} />
+      <Stack.Screen options={{ title: tr('leader.title') }} />
       <View style={styles.tabs} accessibilityRole="tablist">
         {VARIANTS.map((v) => {
           const on = v.id === variant;
@@ -49,13 +51,13 @@ export default function LeaderboardScreen() {
       </View>
 
       {!online ? (
-        <Text style={[styles.empty, { color: t.muted }]}>Connect to the internet to see the leaderboard.</Text>
+        <Text style={[styles.empty, { color: t.muted }]}>{tr('leader.offline')}</Text>
       ) : error ? (
         <Text style={[styles.empty, { color: t.capture }]}>{error}</Text>
       ) : rows === null ? (
         <ActivityIndicator color={t.accent} style={{ marginTop: 24 }} />
       ) : rows.length === 0 ? (
-        <Text style={[styles.empty, { color: t.muted }]}>No rated games yet. Play online to be first!</Text>
+        <Text style={[styles.empty, { color: t.muted }]}>{tr('leader.empty')}</Text>
       ) : (
         <FlatList
           data={rows}
@@ -66,14 +68,14 @@ export default function LeaderboardScreen() {
             return (
               <View
                 style={[styles.row, { backgroundColor: me ? t.accent : t.card, borderColor: t.border }]}
-                accessibilityLabel={`Rank ${index + 1}, ${item.name}${me ? ' (you)' : ''}, rating ${item.rating}`}
+                accessibilityLabel={tr('leader.row', { rank: index + 1, name: item.name + (me ? tr('leader.you') : ''), rating: item.rating })}
               >
                 <Text style={[styles.rank, { color: me ? '#fff' : t.muted }]}>{index + 1}</Text>
                 <Text style={[styles.name, { color: me ? '#fff' : t.text }]} numberOfLines={1}>
                   {item.name}
-                  {me ? ' (you)' : ''}
+                  {me ? tr('leader.you') : ''}
                 </Text>
-                <Text style={[styles.games, { color: me ? '#fff' : t.muted }]}>{item.played} {item.played === 1 ? 'game' : 'games'}</Text>
+                <Text style={[styles.games, { color: me ? '#fff' : t.muted }]}>{tr(item.played === 1 ? 'leader.game' : 'leader.games', { n: item.played })}</Text>
                 <Text style={[styles.rating, { color: me ? '#fff' : t.accent }]}>{item.rating}</Text>
               </View>
             );

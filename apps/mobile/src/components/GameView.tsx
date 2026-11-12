@@ -4,6 +4,7 @@ import { ReactNode, useMemo, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { Frame } from '@/game/playback';
 import { moveLabel, VariantInfo } from '@/game/variants';
+import { useT } from '@/i18n';
 import { useTheme } from '@/theme';
 import { Board } from './Board';
 
@@ -31,6 +32,7 @@ interface Props {
 
 export function GameView({ info, variant, state, frame, legalMoves, onPlay, bottom, name, status, notice, toolbar }: Props) {
   const t = useTheme();
+  const tr = useT();
   const [selected, setSelected] = useState<number | null>(null);
   const flip = bottom === 1;
   const top: Player = bottom === 0 ? 1 : 0;
@@ -64,7 +66,11 @@ export function GameView({ info, variant, state, frame, legalMoves, onPlay, bott
   };
 
   const extra = (p: Player) =>
-    info.stores ? ` · ${frame.stores[p]}` : info.stock && frame.stores[p] > 0 ? ` · ${frame.stores[p]} in store` : '';
+    info.stores
+      ? ` · ${frame.stores[p]}`
+      : info.stock && frame.stores[p] > 0
+        ? ` · ${tr('game.inStore', { n: frame.stores[p] })}`
+        : '';
 
   return (
     <ScrollView contentContainerStyle={styles.page}>
@@ -106,7 +112,7 @@ export function GameView({ info, variant, state, frame, legalMoves, onPlay, bott
 
       {options.length > 1 && (
         <View style={styles.options}>
-          <Text style={{ color: t.muted }}>Choose how to play this pit</Text>
+          <Text style={{ color: t.muted }}>{tr('game.choose')}</Text>
           <View style={styles.optionRow}>
             {options.map((m, i) => (
               <Pressable

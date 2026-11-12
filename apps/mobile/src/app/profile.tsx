@@ -1,15 +1,19 @@
 import type { Friend, VariantId } from '@bao/engine';
 import { router, Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { VARIANTS } from '@/game/variants';
+import { LangSetting, useI18n } from '@/i18n';
+import { analyticsAvailable, analyticsEnabled, setAnalyticsEnabled } from '@/monitoring/analytics';
 import { useAccount } from '@/online/account';
 import { challengeFriend, claimDailyBonus, errorText, removeFriend, setName, watchFriends } from '@/online/api';
 import { useTheme } from '@/theme';
 
 export default function ProfileScreen() {
   const t = useTheme();
+  const { t: tr, setting, setLanguage } = useI18n();
   const { uid, profile, wallet, online } = useAccount();
+  const [stats, setStats] = useState(analyticsEnabled);
   const [name, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -19,12 +23,59 @@ export default function ProfileScreen() {
   useEffect(() => setDraft(profile?.name ?? ''), [profile?.name]);
   useEffect(() => (uid ? watchFriends(uid, setFriends) : undefined), [uid]);
 
+  // Language and privacy settings work offline too.
+  const settings = (
+    <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>
+      <Text style={[styles.heading, { color: t.text }]}>{tr('settings.title')}</Text>
+      <Text style={[styles.label, { color: t.muted }]}>{tr('settings.language')}</Text>
+      <View style={styles.chips} accessibilityRole="radiogroup">
+        {(
+          [
+            ['auto', tr('settings.auto')],
+            ['en', 'English'],
+            ['sw', 'Kiswahili'],
+          ] as [LangSetting, string][]
+        ).map(([value, label]) => {
+          const on = setting === value;
+          return (
+            <Pressable
+              key={value}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: on }}
+              onPress={() => setLanguage(value)}
+              style={[styles.chip, { borderColor: t.accent, backgroundColor: on ? t.accent : t.card }]}
+            >
+              <Text style={{ color: on ? '#fff' : t.accent, fontWeight: '700', fontSize: 13 }}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {analyticsAvailable && (
+        <View style={styles.switchRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: t.text, fontWeight: '700' }}>{tr('settings.analytics')}</Text>
+            <Text style={{ color: t.muted, fontSize: 13 }}>{tr('settings.analyticsHelp')}</Text>
+          </View>
+          <Switch
+            value={stats}
+            accessibilityLabel={tr('settings.analytics')}
+            onValueChange={(on) => {
+              setAnalyticsEnabled(on);
+              setStats(on);
+            }}
+          />
+        </View>
+      )}
+    </View>
+  );
+
   if (!online) {
     return (
-      <View style={[styles.center, { backgroundColor: t.bg }]}>
-        <Stack.Screen options={{ title: 'Profile' }} />
-        <Text style={{ color: t.muted, textAlign: 'center' }}>Connect to the internet to see your profile.</Text>
-      </View>
+      <ScrollView contentContainerStyle={styles.page}>
+        <Stack.Screen options={{ title: tr('profile.title') }} />
+        <Text style={{ color: t.muted, textAlign: 'center' }}>{tr('profile.offline')}</Text>
+        {settings}
+      </ScrollView>
     );
   }
 
@@ -42,7 +93,7 @@ export default function ProfileScreen() {
       setSaving(true);
       try {
         const res = await setName({ name });
-        return `Saved as ${res.name}`;
+        return tr('profile.saved', { name: res.name });
       } finally {
         setSaving(false);
       }
@@ -60,16 +111,16 @@ export default function ProfileScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
-      <Stack.Screen options={{ title: 'Profile' }} />
+      <Stack.Screen options={{ title: tr('profile.title') }} />
 
       <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>
-        <Text style={[styles.label, { color: t.muted }]}>Your name</Text>
+        <Text style={[styles.label, { color: t.muted }]}>{tr('profile.name')}</Text>
         <View style={styles.row}>
           <TextInput
             value={name}
             onChangeText={setDraft}
             maxLength={20}
-            accessibilityLabel="Your name"
+            accessibilityLabel={tr('profile.name')}
             style={[styles.input, { color: t.text, borderColor: t.border }]}
           />
           <Pressable
@@ -78,31 +129,31 @@ export default function ProfileScreen() {
             onPress={save}
             style={[styles.small, { backgroundColor: t.accent, opacity: saving || name.trim() === profile?.name ? 0.5 : 1 }]}
           >
-            <Text style={styles.smallText}>Save</Text>
+            <Text style={styles.smallText}>{tr('profile.save')}</Text>
           </Pressable>
         </View>
       </View>
 
       <View style={[styles.card, styles.coinsCard, { backgroundColor: t.card, borderColor: t.border }]}>
         <View>
-          <Text style={[styles.label, { color: t.muted }]}>Coins</Text>
+          <Text style={[styles.label, { color: t.muted }]}>{tr('profile.coins')}</Text>
           <Text style={[styles.big, { color: t.text }]}>{wallet?.coins ?? 0}</Text>
         </View>
         <Pressable
           accessibilityRole="button"
-          onPress={() => run(async () => `+50 coins! You now have ${(await claimDailyBonus({})).coins}.`)}
+          onPress={() => run(async () => tr('profile.dailyDone', { n: (await claimDailyBonus({})).coins }))}
           style={[styles.small, { backgroundColor: t.accent }]}
         >
-          <Text style={styles.smallText}>Daily bonus</Text>
+          <Text style={styles.smallText}>{tr('profile.daily')}</Text>
         </Pressable>
       </View>
 
       {message && <Text style={{ color: t.accent, textAlign: 'center', fontWeight: '700' }}>{message}</Text>}
 
       <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>
-        <Text style={[styles.heading, { color: t.text }]}>Ratings</Text>
+        <Text style={[styles.heading, { color: t.text }]}>{tr('profile.ratings')}</Text>
         {rated.length === 0 ? (
-          <Text style={{ color: t.muted }}>Play online to get a rating.</Text>
+          <Text style={{ color: t.muted }}>{tr('profile.noRatings')}</Text>
         ) : (
           rated.map((v) => {
             const st = profile!.stats[v.id]!;
@@ -111,7 +162,11 @@ export default function ProfileScreen() {
                 <Text style={[styles.statName, { color: t.text }]}>{v.title}</Text>
                 <Text style={[styles.rating, { color: t.accent }]}>{profile!.ratings[v.id]}</Text>
                 <Text style={{ color: t.muted }}>
-                  {st.won}W {st.played - st.won - st.drawn}L{st.drawn ? ` ${st.drawn}D` : ''}
+                  {tr(st.drawn ? 'profile.recordDraws' : 'profile.record', {
+                    w: st.won,
+                    l: st.played - st.won - st.drawn,
+                    d: st.drawn,
+                  })}
                 </Text>
               </View>
             );
@@ -120,9 +175,9 @@ export default function ProfileScreen() {
       </View>
 
       <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>
-        <Text style={[styles.heading, { color: t.text }]}>Friends</Text>
+        <Text style={[styles.heading, { color: t.text }]}>{tr('profile.friends')}</Text>
         {friends.length === 0 ? (
-          <Text style={{ color: t.muted }}>After an online game, tap “Add friend” to keep in touch.</Text>
+          <Text style={{ color: t.muted }}>{tr('profile.noFriends')}</Text>
         ) : (
           <>
             <View style={styles.chips}>
@@ -146,32 +201,33 @@ export default function ProfileScreen() {
                 <Text style={[styles.statName, { color: t.text }]}>{f.name}</Text>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`Challenge ${f.name}`}
+                  accessibilityLabel={tr('profile.challengeLabel', { name: f.name })}
                   onPress={() => challenge(f)}
                   style={[styles.small, { backgroundColor: t.accent }]}
                 >
-                  <Text style={styles.smallText}>Challenge</Text>
+                  <Text style={styles.smallText}>{tr('profile.challenge')}</Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`Remove ${f.name}`}
+                  accessibilityLabel={tr('profile.removeLabel', { name: f.name })}
                   onPress={() => run(async () => (await removeFriend({ uid: f.uid }), null))}
                   style={styles.remove}
                 >
-                  <Text style={{ color: t.muted, fontWeight: '700' }}>Remove</Text>
+                  <Text style={{ color: t.muted, fontWeight: '700' }}>{tr('profile.remove')}</Text>
                 </Pressable>
               </View>
             ))}
           </>
         )}
       </View>
+
+      {settings}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   page: { padding: 16, gap: 14, maxWidth: 640, width: '100%', alignSelf: 'center' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   card: { borderWidth: 2, borderRadius: 16, padding: 16, gap: 10 },
   coinsCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   label: { fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
@@ -187,5 +243,6 @@ const styles = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   chip: { borderWidth: 2, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, minHeight: 36, justifyContent: 'center' },
   friendRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 6 },
   remove: { padding: 10, minHeight: 44, justifyContent: 'center' },
 });

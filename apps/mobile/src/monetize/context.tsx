@@ -1,4 +1,5 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from 'react';
+import { t } from '@/i18n';
 import { useAccount } from '@/online/account';
 import { claimAdReward } from '@/online/api';
 import { initAds, maybeShowInterstitial, showRewarded } from './ads';
@@ -52,22 +53,22 @@ export function MonetizeProvider({ children }: { children: ReactNode }) {
   }, [uid]);
 
   const watchAdForCoins = useCallback(async () => {
-    if (!(await showRewarded())) return 'No coins this time: the ad was closed early.';
+    if (!(await showRewarded())) return t('shop.adClosed');
     const { coins, left } = await claimAdReward({});
-    return `+25 coins! You have ${coins}. ${left} more ad rewards today.`;
+    return t('shop.adReward', { coins, left });
   }, []);
 
   const buy = useCallback(async (item: StoreItem) => {
     const res = await buyItem(item);
     if (!res) return null;
     setAdsRemoved(res.adsRemoved);
-    return item.kind === 'noAds' ? 'Ads removed. Thank you!' : `Thanks! ${item.coins} coins are on their way.`;
+    return item.kind === 'noAds' ? t('shop.thanksNoAds') : t('shop.thanksCoins', { n: item.coins ?? 0 });
   }, []);
 
   const restore = useCallback(async () => {
     const res = await restorePurchases();
     setAdsRemoved(res.adsRemoved);
-    return res.adsRemoved ? 'Remove ads restored.' : 'No purchases to restore.';
+    return t(res.adsRemoved ? 'shop.restored' : 'shop.nothingToRestore');
   }, []);
 
   const afterGame = useCallback(() => {

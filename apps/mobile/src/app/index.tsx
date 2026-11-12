@@ -2,19 +2,16 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { VARIANTS } from '@/game/variants';
+import { VARIANTS, variantBlurb, variantOrigin } from '@/game/variants';
+import { useT } from '@/i18n';
 import { useAccount } from '@/online/account';
 import { useTheme } from '@/theme';
 
-const OPPONENTS = [
-  { id: 'easy', label: 'Easy' },
-  { id: 'medium', label: 'Medium' },
-  { id: 'hard', label: 'Hard' },
-  { id: 'local', label: 'Pass & play' },
-] as const;
+const OPPONENTS = ['easy', 'medium', 'hard', 'local'] as const;
 
 export default function Home() {
   const t = useTheme();
+  const tr = useT();
   const { wallet, online } = useAccount();
   const [open, setOpen] = useState<string | null>(VARIANTS[0]!.id);
 
@@ -24,20 +21,20 @@ export default function Home() {
         <View style={styles.header}>
           <Text style={[styles.title, { color: t.text }]}>Bao</Text>
           {online && (
-            <Text style={[styles.coins, { color: t.text }]} accessibilityLabel={`${wallet?.coins ?? 0} coins`}>
+            <Text style={[styles.coins, { color: t.text }]} accessibilityLabel={tr('coins.label', { n: wallet?.coins ?? 0 })}>
               🪙 {wallet?.coins ?? 0}
             </Text>
           )}
         </View>
-        <Text style={[styles.subtitle, { color: t.muted }]}>Mancala games from across Africa and beyond</Text>
+        <Text style={[styles.subtitle, { color: t.muted }]}>{tr('home.subtitle')}</Text>
 
         <Pressable
           accessibilityRole="button"
           onPress={() => router.push('/online')}
           style={({ pressed }) => [styles.online, { backgroundColor: t.accent, opacity: pressed ? 0.8 : 1 }]}
         >
-          <Text style={styles.onlineTitle}>Play online</Text>
-          <Text style={styles.onlineSub}>Get matched with another player</Text>
+          <Text style={styles.onlineTitle}>{tr('home.online')}</Text>
+          <Text style={styles.onlineSub}>{tr('home.onlineSub')}</Text>
         </Pressable>
 
         <Pressable
@@ -45,16 +42,16 @@ export default function Home() {
           onPress={() => router.push('/friends')}
           style={({ pressed }) => [styles.friends, { borderColor: t.accent, backgroundColor: t.card, opacity: pressed ? 0.8 : 1 }]}
         >
-          <Text style={[styles.friendsTitle, { color: t.text }]}>Play with a friend</Text>
-          <Text style={[styles.friendsSub, { color: t.muted }]}>Send an invite code over WhatsApp or SMS</Text>
+          <Text style={[styles.friendsTitle, { color: t.text }]}>{tr('home.friends')}</Text>
+          <Text style={[styles.friendsSub, { color: t.muted }]}>{tr('home.friendsSub')}</Text>
         </Pressable>
 
         <View style={styles.links}>
           {(
             [
-              ['Profile', '/profile'],
-              ['Leaderboard', '/leaderboard'],
-              ['Boards', '/shop'],
+              ['home.profile', '/profile'],
+              ['home.leaderboard', '/leaderboard'],
+              ['home.boards', '/shop'],
             ] as const
           ).map(([label, href]) => (
             <Pressable
@@ -63,12 +60,12 @@ export default function Home() {
               onPress={() => router.push(href)}
               style={({ pressed }) => [styles.link, { borderColor: t.border, backgroundColor: t.card, opacity: pressed ? 0.7 : 1 }]}
             >
-              <Text style={{ color: t.text, fontWeight: '700' }}>{label}</Text>
+              <Text style={{ color: t.text, fontWeight: '700' }}>{tr(label)}</Text>
             </Pressable>
           ))}
         </View>
 
-        <Text style={[styles.section, { color: t.muted }]}>Play on this device</Text>
+        <Text style={[styles.section, { color: t.muted }]}>{tr('home.thisDevice')}</Text>
 
         {VARIANTS.map((v) => {
           const expanded = open === v.id;
@@ -76,24 +73,24 @@ export default function Home() {
             <View key={v.id} style={[styles.card, { backgroundColor: t.card, borderColor: expanded ? t.accent : t.border }]}>
               <Pressable onPress={() => setOpen(expanded ? null : v.id)} accessibilityRole="button" accessibilityState={{ expanded }}>
                 <Text style={[styles.cardTitle, { color: t.text }]}>{v.title}</Text>
-                <Text style={[styles.origin, { color: t.accent }]}>{v.origin}</Text>
-                <Text style={[styles.blurb, { color: t.muted }]}>{v.blurb}</Text>
+                <Text style={[styles.origin, { color: t.accent }]}>{variantOrigin(v.id)}</Text>
+                <Text style={[styles.blurb, { color: t.muted }]}>{variantBlurb(v.id)}</Text>
               </Pressable>
               {expanded && (
                 <View style={styles.choices}>
-                  <Text style={[styles.choiceLabel, { color: t.muted }]}>Play against</Text>
+                  <Text style={[styles.choiceLabel, { color: t.muted }]}>{tr('home.playAgainst')}</Text>
                   <View style={styles.chips}>
                     {OPPONENTS.map((o) => (
                       <Pressable
-                        key={o.id}
+                        key={o}
                         accessibilityRole="button"
-                        onPress={() => router.push({ pathname: '/game/[variant]', params: { variant: v.id, opponent: o.id } })}
+                        onPress={() => router.push({ pathname: '/game/[variant]', params: { variant: v.id, opponent: o } })}
                         style={({ pressed }) => [
                           styles.chip,
-                          { backgroundColor: o.id === 'local' ? t.card : t.accent, borderColor: t.accent, opacity: pressed ? 0.7 : 1 },
+                          { backgroundColor: o === 'local' ? t.card : t.accent, borderColor: t.accent, opacity: pressed ? 0.7 : 1 },
                         ]}
                       >
-                        <Text style={{ color: o.id === 'local' ? t.accent : '#fff', fontWeight: '700' }}>{o.label}</Text>
+                        <Text style={{ color: o === 'local' ? t.accent : '#fff', fontWeight: '700' }}>{tr(`level.${o}`)}</Text>
                       </Pressable>
                     ))}
                   </View>

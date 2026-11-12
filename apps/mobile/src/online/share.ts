@@ -1,6 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import * as Linking from 'expo-linking';
 import { Platform, Share } from 'react-native';
+import { t } from '@/i18n';
 
 /** Link that opens the join screen: https on web, bao:// (or exp:// in Expo Go) on phones. */
 export function joinLink(code: string): string {
@@ -10,7 +11,7 @@ export function joinLink(code: string): string {
 }
 
 export function inviteMessage(code: string, gameTitle: string): string {
-  return `Let's play ${gameTitle}! Join my game with code ${code}: ${joinLink(code)}`;
+  return t('friends.message', { game: gameTitle, code, link: joinLink(code) });
 }
 
 /** Opens the share sheet (WhatsApp, SMS, …). Falls back to copying on desktop web. */

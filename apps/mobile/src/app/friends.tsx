@@ -3,6 +3,8 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { VARIANTS, variantInfo } from '@/game/variants';
+import { useT } from '@/i18n';
+import { track } from '@/monitoring/analytics';
 import { cancelInvite, createInvite, errorText, watchInvite } from '@/online/api';
 import { ensureSignedIn } from '@/online/firebase';
 import { registerForPush } from '@/online/push';
@@ -11,6 +13,7 @@ import { useTheme } from '@/theme';
 
 export default function FriendsScreen() {
   const t = useTheme();
+  const tr = useT();
   // A challenge from the profile screen arrives with its invite already created.
   const params = useLocalSearchParams<{ code?: string; variant?: string }>();
   const [variant, setVariant] = useState<VariantId>(
@@ -45,6 +48,7 @@ export default function FriendsScreen() {
       await ensureSignedIn();
       const res = await createInvite({ variant });
       setCode(res.code);
+      track('invite created', { variant });
       registerForPush();
     } catch (e) {
       setError(errorText(e));
@@ -56,7 +60,7 @@ export default function FriendsScreen() {
   const share = async () => {
     if (!code) return;
     const how = await shareInvite(code, variantInfo(variant).title).catch(() => null);
-    setShared(how === 'copied' ? 'Invite copied. Paste it into WhatsApp or a message.' : null);
+    setShared(how === 'copied' ? tr('friends.copied') : null);
   };
 
   const cancel = async () => {
@@ -68,7 +72,7 @@ export default function FriendsScreen() {
   const join = () => {
     const c = typed.toUpperCase().replace(/[\s-]/g, '');
     if (c.length !== 6) {
-      setError('Invite codes have 6 letters and numbers');
+      setError(tr('friends.badCode'));
       return;
     }
     router.push({ pathname: '/join/[code]', params: { code: c } });
@@ -76,26 +80,26 @@ export default function FriendsScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
-      <Stack.Screen options={{ title: 'Play with a friend' }} />
+      <Stack.Screen options={{ title: tr('friends.title') }} />
 
       <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>
-        <Text style={[styles.heading, { color: t.text }]}>Invite a friend</Text>
+        <Text style={[styles.heading, { color: t.text }]}>{tr('friends.invite')}</Text>
         {code ? (
           <>
-            <Text style={{ color: t.muted }}>Send this code to your friend</Text>
-            <Text selectable style={[styles.code, { color: t.text }]} accessibilityLabel={`Invite code ${code.split('').join(' ')}`}>
+            <Text style={{ color: t.muted }}>{tr('friends.sendCode')}</Text>
+            <Text selectable style={[styles.code, { color: t.text }]} accessibilityLabel={`${tr('friends.codeLabel')} ${code.split('').join(' ')}`}>
               {code}
             </Text>
             <Pressable accessibilityRole="button" onPress={share} style={[styles.primary, { backgroundColor: t.accent }]}>
-              <Text style={styles.primaryText}>Share invite</Text>
+              <Text style={styles.primaryText}>{tr('friends.share')}</Text>
             </Pressable>
             {shared && <Text style={{ color: t.muted, textAlign: 'center' }}>{shared}</Text>}
             <View style={styles.row}>
               <ActivityIndicator color={t.accent} />
-              <Text style={{ color: t.text }}>Waiting for your friend to join…</Text>
+              <Text style={{ color: t.text }}>{tr('friends.waiting')}</Text>
             </View>
             <Pressable accessibilityRole="button" onPress={cancel} style={styles.secondary}>
-              <Text style={{ color: t.accent, fontWeight: '700' }}>Cancel invite</Text>
+              <Text style={{ color: t.accent, fontWeight: '700' }}>{tr('friends.cancel')}</Text>
             </Pressable>
           </>
         ) : (
@@ -122,14 +126,14 @@ export default function FriendsScreen() {
               onPress={create}
               style={[styles.primary, { backgroundColor: t.accent, opacity: busy ? 0.6 : 1 }]}
             >
-              <Text style={styles.primaryText}>{busy ? 'Creating…' : 'Create invite'}</Text>
+              <Text style={styles.primaryText}>{tr(busy ? 'friends.creating' : 'friends.create')}</Text>
             </Pressable>
           </>
         )}
       </View>
 
       <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>
-        <Text style={[styles.heading, { color: t.text }]}>Got a code?</Text>
+        <Text style={[styles.heading, { color: t.text }]}>{tr('friends.gotCode')}</Text>
         <TextInput
           value={typed}
           onChangeText={setTyped}
@@ -139,11 +143,11 @@ export default function FriendsScreen() {
           autoCapitalize="characters"
           autoCorrect={false}
           maxLength={8}
-          accessibilityLabel="Invite code"
+          accessibilityLabel={tr('friends.codeLabel')}
           style={[styles.input, { color: t.text, borderColor: t.border }]}
         />
         <Pressable accessibilityRole="button" onPress={join} style={[styles.primary, { backgroundColor: t.accent }]}>
-          <Text style={styles.primaryText}>Join game</Text>
+          <Text style={styles.primaryText}>{tr('friends.join')}</Text>
         </Pressable>
       </View>
 

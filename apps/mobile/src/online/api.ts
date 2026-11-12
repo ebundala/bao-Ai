@@ -1,6 +1,7 @@
 import type { Friend, Invite, Move, OnlineGame, Profile, ThemeId, Ticket, VariantId, Wallet } from '@bao/engine';
 import { collection, doc, getDocs, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
+import { t } from '@/i18n';
 import { firebase } from './firebase';
 
 const call = <Req, Res>(name: string) => (data: Req) =>
@@ -88,10 +89,10 @@ export function errorText(e: unknown): string {
     case 'functions/unavailable':
     case 'functions/internal':
     case 'unavailable':
-      return 'Can’t reach the game server. Check your connection.';
+      return t('error.offline');
     case 'functions/aborted':
-      return 'The game moved on. Updating…';
+      return t('error.stale');
     default:
-      return err.message || 'Something went wrong';
+      return err.message || t('error.generic');
   }
 }

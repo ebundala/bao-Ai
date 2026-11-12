@@ -1,11 +1,13 @@
 import type { Level } from '@bao/ai';
 import type { Player, VariantId } from '@bao/engine';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { GameView, ToolButton } from '@/components/GameView';
 import { useMonetize } from '@/monetize/context';
+import { track } from '@/monitoring/analytics';
 import { AI_PLAYER, Opponent, useLocalGame } from '@/game/useLocalGame';
 import { VARIANTS, variantInfo } from '@/game/variants';
+import { useT } from '@/i18n';
 
 export default function LocalGameScreen() {
   const params = useLocalSearchParams<{ variant: string; opponent?: string }>();
@@ -18,6 +20,7 @@ export default function LocalGameScreen() {
   const game = useLocalGame(variantId, opponent);
   const { state, frame, animating, isAiTurn } = game;
   const { afterGame } = useMonetize();
+  const tr = useT();
   // Ads only ever appear between games: when starting a new one after a finished game.
   const newGame = () => {
     if (state.winner !== null) afterGame();
@@ -25,24 +28,28 @@ export default function LocalGameScreen() {
   };
 
   const vsAi = opponent.kind === 'ai';
-  const name = (p: Player) => (vsAi ? (p === AI_PLAYER ? 'Computer' : 'You') : p === 0 ? 'South' : 'North');
+  useEffect(() => {
+    if (state.winner === null) return;
+    const result = state.winner === 'draw' ? 'draw' : !vsAi ? 'local' : state.winner === AI_PLAYER ? 'loss' : 'win';
+    track('game finished', { variant: variantId, mode: vsAi ? opponent.level : 'local', result });
+  }, [state.winner]); // eslint-disable-line react-hooks/exhaustive-deps
+  const name = (p: Player) =>
+    vsAi ? tr(p === AI_PLAYER ? 'game.computer' : 'game.you') : tr(p === 0 ? 'game.south' : 'game.north');
 
   let status: string;
   if (state.winner !== null && !animating) {
     status =
       state.winner === 'draw'
-        ? 'Draw!'
+        ? tr('game.draw')
         : vsAi
-          ? state.winner === AI_PLAYER
-            ? 'The computer wins'
-            : 'You win!'
-          : `${name(state.winner)} wins!`;
+          ? tr(state.winner === AI_PLAYER ? 'game.computerWins' : 'game.youWin')
+          : tr('game.wins', { name: name(state.winner) });
   } else if (animating) {
-    status = frame.hand > 0 ? `Sowing… ${frame.hand} in hand` : 'Sowing…';
+    status = frame.hand > 0 ? tr('game.sowingHand', { n: frame.hand }) : tr('game.sowing');
   } else if (isAiTurn) {
-    status = 'Computer is thinking…';
+    status = tr('game.thinking');
   } else {
-    status = vsAi ? 'Your turn' : `${name(state.toMove)} to move`;
+    status = vsAi ? tr('game.yourTurn') : tr('game.toMove', { name: name(state.toMove) });
   }
 
   return (
@@ -61,8 +68,8 @@ export default function LocalGameScreen() {
         notice={animating ? null : game.notice}
         toolbar={
           <>
-            <ToolButton label="Undo" disabled={!game.canUndo} onPress={game.undo} />
-            <ToolButton label="New game" onPress={newGame} />
+            <ToolButton label={tr('game.undo')} disabled={!game.canUndo} onPress={game.undo} />
+            <ToolButton label={tr('game.newGame')} onPress={newGame} />
           </>
         }
       />

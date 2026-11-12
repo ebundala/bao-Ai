@@ -1,10 +1,10 @@
 import { baoBoard, GameState, Move, nyumbaWorks, VariantId } from '@bao/engine';
+import { StringKey, t } from '@/i18n';
 
 export interface VariantInfo {
   id: VariantId;
+  /** Proper names, not translated. */
   title: string;
-  origin: string;
-  blurb: string;
   /** Pit indices per on-screen row, top to bottom (North at the top). */
   rows: number[][];
   /** Show a store at each end (Kalah/Oware captures). */
@@ -23,8 +23,6 @@ export const VARIANTS: VariantInfo[] = [
   {
     id: 'bao-kiswahili',
     title: 'Bao la Kiswahili',
-    origin: 'Tanzania · Kenya',
-    blurb: 'The master’s game. Namua from the store, then mtaji. Guard your nyumba.',
     rows: [baoRow(3), baoRow(2), baoRow(1), baoRow(0)],
     stores: false,
     stock: true,
@@ -32,30 +30,26 @@ export const VARIANTS: VariantInfo[] = [
   {
     id: 'bao-kujifunza',
     title: 'Bao la Kujifunza',
-    origin: 'East Africa',
-    blurb: 'Learner’s Bao. Four rows, capture-or-relay sowing.',
     rows: [baoRow(3), baoRow(2), baoRow(1), baoRow(0)],
     stores: false,
   },
   {
     id: 'kalah',
     title: 'Kalah',
-    origin: 'Worldwide',
-    blurb: 'The classic. Land in your store to go again.',
     rows: [range(11, 6), range(0, 5)],
     stores: true,
   },
   {
     id: 'oware',
     title: 'Oware',
-    origin: 'West Africa',
-    blurb: 'Capture 2s and 3s. Never starve your opponent.',
     rows: [range(11, 6), range(0, 5)],
     stores: true,
   },
 ];
 
 export const variantInfo = (id: VariantId) => VARIANTS.find((v) => v.id === id)!;
+export const variantOrigin = (id: VariantId) => t(`variant.${id}.origin` as StringKey);
+export const variantBlurb = (id: VariantId) => t(`variant.${id}.blurb` as StringKey);
 
 /** Short label for a Bao move option, e.g. "Sow →" or "Capture, safari". */
 export function moveLabel(move: Move, state: GameState, flip = false): string {
@@ -72,14 +66,14 @@ export function moveLabel(move: Move, state: GameState, flip = false): string {
     // Higher y is drawn nearer the top of the screen.
     const arrow = dx > 0 ? '→' : dx < 0 ? '←' : dy > 0 ? '↑' : '↓';
     const tax = namua && move.pit === nyumbaPit(me) && nyumbaWorks(state, me);
-    parts.push(tax ? `Tax nyumba, sow ${arrow}` : `Sow ${arrow}`);
+    parts.push(t(tax ? 'move.tax' : 'move.sow', { arrow }));
   } else {
-    parts.push('Capture');
+    parts.push(t('move.capture'));
   }
   if (move.kichwa) {
     const left = (move.kichwa === 'L') !== flip;
-    parts.push(left ? 'sow from the left' : 'sow from the right');
+    parts.push(t(left ? 'move.fromLeft' : 'move.fromRight'));
   }
-  if (move.safari) parts.push('safari');
+  if (move.safari) parts.push(t('move.safari'));
   return parts.join(', ');
 }
