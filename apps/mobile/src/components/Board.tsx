@@ -13,13 +13,15 @@ interface Props {
   selectedPit: number | null;
   /** Pits drawn with a square outline (Bao la Kiswahili nyumba still owned). */
   squarePits?: Set<number>;
+  /** Rotate 180° so North's side is at the bottom (online play as North). */
+  flip?: boolean;
   onPitPress: (pit: number) => void;
 }
 
 const BOARD_PADDING = 10;
 const MAX_BOARD = 760;
 
-export function Board({ info, variant, frame, legalPits, selectedPit, squarePits, onPitPress }: Props) {
+export function Board({ info, variant, frame, legalPits, selectedPit, squarePits, flip, onPitPress }: Props) {
   const t = useTheme();
   const { width } = useWindowDimensions();
   const cols = info.rows[0]!.length + (info.stores ? 2 : 0);
@@ -27,6 +29,8 @@ export function Board({ info, variant, frame, legalPits, selectedPit, squarePits
   const avail = Math.min(width - 32, MAX_BOARD) - BOARD_PADDING * 2 - 6 - (info.stores ? 8 : 0);
   const size = Math.floor(avail / cols);
   const isBao = info.id.startsWith('bao');
+  const rows = flip ? info.rows.map((r) => r.slice().reverse()).reverse() : info.rows;
+  const [leftStore, rightStore]: [0 | 1, 0 | 1] = flip ? [0, 1] : [1, 0];
 
   const store = (player: 0 | 1) => (
     <View style={[styles.store, { width: size, backgroundColor: t.pit, borderColor: t.pitRim }]}>
@@ -36,9 +40,9 @@ export function Board({ info, variant, frame, legalPits, selectedPit, squarePits
 
   return (
     <View style={[styles.board, { backgroundColor: t.wood, borderColor: t.woodEdge, padding: BOARD_PADDING }]}>
-      {info.stores && store(1)}
+      {info.stores && store(leftStore)}
       <View>
-        {info.rows.map((row, r) => (
+        {rows.map((row, r) => (
           <View
             key={r}
             style={[
@@ -64,7 +68,7 @@ export function Board({ info, variant, frame, legalPits, selectedPit, squarePits
           </View>
         ))}
       </View>
-      {info.stores && store(0)}
+      {info.stores && store(rightStore)}
     </View>
   );
 }

@@ -1,0 +1,24 @@
+{
+  "name": "@bao/functions",
+  "version": "0.1.0",
+  "private": true,
+  "main": "lib/index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --platform=node --target=node22 --format=cjs --outfile=lib/index.js --external:firebase-admin --external:firebase-functions --tsconfig=tsconfig.json",
+    "test": "vitest run test/unit",
+    "test:emulator": "pnpm build && firebase emulators:exec --config ../firebase.json --only auth,firestore,functions --project demo-bao \"vitest run test/emulator\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "firebase-admin": "^14.5.1",
+    "firebase-functions": "^7.4.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "firebase-tools": "^15.36.0",
+    "firebase": "^13.3.0"
+  }
+}

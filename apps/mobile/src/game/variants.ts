@@ -58,15 +58,17 @@ export const VARIANTS: VariantInfo[] = [
 export const variantInfo = (id: VariantId) => VARIANTS.find((v) => v.id === id)!;
 
 /** Short label for a Bao move option, e.g. "Sow →" or "Capture, safari". */
-export function moveLabel(move: Move, state: GameState): string {
+export function moveLabel(move: Move, state: GameState, flip = false): string {
   const parts: string[] = [];
   const me = state.toMove;
   const namua = state.variant === 'bao-kiswahili' && state.stores[me] > 0;
   if (move.dir) {
     const { pitX, pitY, ringToPit, pitToRing, nyumbaPit } = baoBoard;
     const next = ringToPit(me, pitToRing(move.pit) + move.dir);
-    const dx = pitX(next) - pitX(move.pit);
-    const dy = pitY(next) - pitY(move.pit);
+    // A flipped board mirrors both axes on screen.
+    const sign = flip ? -1 : 1;
+    const dx = sign * (pitX(next) - pitX(move.pit));
+    const dy = sign * (pitY(next) - pitY(move.pit));
     // Higher y is drawn nearer the top of the screen.
     const arrow = dx > 0 ? '→' : dx < 0 ? '←' : dy > 0 ? '↑' : '↓';
     const tax = namua && move.pit === nyumbaPit(me) && nyumbaWorks(state, me);
@@ -74,7 +76,10 @@ export function moveLabel(move: Move, state: GameState): string {
   } else {
     parts.push('Capture');
   }
-  if (move.kichwa) parts.push(move.kichwa === 'L' ? 'sow from the left' : 'sow from the right');
+  if (move.kichwa) {
+    const left = (move.kichwa === 'L') !== flip;
+    parts.push(left ? 'sow from the left' : 'sow from the right');
+  }
   if (move.safari) parts.push('safari');
   return parts.join(', ');
 }

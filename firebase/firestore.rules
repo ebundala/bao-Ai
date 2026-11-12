@@ -1,0 +1,25 @@
+rules_version = '2';
+
+// All game state is written by Cloud Functions (Admin SDK bypasses these rules).
+// Clients may only read what concerns them.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Only the two players can see a game.
+    match /games/{gameId} {
+      allow read: if request.auth != null && request.auth.uid in resource.data.players;
+      allow write: if false;
+    }
+
+    // Your matchmaking ticket tells you when you've been paired.
+    match /tickets/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // Everything else (queues, ...) is server-only.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

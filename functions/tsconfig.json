@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      // Bundled from source by esbuild, so deploys never see the workspace package.
+      "@bao/engine": ["../packages/engine/src/index.ts"]
+    }
+  },
+  "include": ["src", "test"]
+}

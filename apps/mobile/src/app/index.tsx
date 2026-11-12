@@ -22,6 +22,17 @@ export default function Home() {
         <Text style={[styles.title, { color: t.text }]}>Bao</Text>
         <Text style={[styles.subtitle, { color: t.muted }]}>Mancala games from across Africa and beyond</Text>
 
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/online')}
+          style={({ pressed }) => [styles.online, { backgroundColor: t.accent, opacity: pressed ? 0.8 : 1 }]}
+        >
+          <Text style={styles.onlineTitle}>Play online</Text>
+          <Text style={styles.onlineSub}>Get matched with another player</Text>
+        </Pressable>
+
+        <Text style={[styles.section, { color: t.muted }]}>Play on this device</Text>
+
         {VARIANTS.map((v) => {
           const expanded = open === v.id;
           return (
@@ -55,7 +66,7 @@ export default function Home() {
           );
         })}
 
-        <Text style={[styles.footer, { color: t.muted }]}>Online play with friends is coming soon.</Text>
+        <Text style={[styles.footer, { color: t.muted }]}>Invite a friend to play is coming soon.</Text>
       </ScrollView>
     </SafeAreaView>
   );
@@ -65,6 +76,10 @@ const styles = StyleSheet.create({
   page: { padding: 16, gap: 12, maxWidth: 640, width: '100%', alignSelf: 'center' },
   title: { fontSize: 44, fontWeight: '900', letterSpacing: -1, marginTop: 24 },
   subtitle: { fontSize: 16, marginBottom: 12 },
+  online: { borderRadius: 16, padding: 18, gap: 2 },
+  onlineTitle: { color: '#fff', fontSize: 20, fontWeight: '800' },
+  onlineSub: { color: '#fff', fontSize: 14, opacity: 0.9 },
+  section: { fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5, marginTop: 8 },
   card: { borderRadius: 16, borderWidth: 2, padding: 16 },
   cardTitle: { fontSize: 20, fontWeight: '800' },
   origin: { fontSize: 13, fontWeight: '700', marginTop: 2, textTransform: 'uppercase', letterSpacing: 0.5 },

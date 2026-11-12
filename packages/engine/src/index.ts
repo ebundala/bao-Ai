@@ -5,6 +5,7 @@ import { baoKiswahili, nyumbaWorks } from './variants/bao/kiswahili';
 import type { Variant, VariantId } from './types';
 
 export * from './types';
+export * from './protocol';
 export { other, sameMove } from './util';
 export { kalah, oware, baoKujifunza, baoKiswahili, nyumbaWorks };
 export * as baoBoard from './variants/bao/core';
