@@ -1,0 +1,77 @@
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { VARIANTS } from '@/game/variants';
+import { useTheme } from '@/theme';
+
+const OPPONENTS = [
+  { id: 'easy', label: 'Easy' },
+  { id: 'medium', label: 'Medium' },
+  { id: 'hard', label: 'Hard' },
+  { id: 'local', label: 'Pass & play' },
+] as const;
+
+export default function Home() {
+  const t = useTheme();
+  const [open, setOpen] = useState<string | null>(VARIANTS[0]!.id);
+
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
+      <ScrollView contentContainerStyle={styles.page}>
+        <Text style={[styles.title, { color: t.text }]}>Bao</Text>
+        <Text style={[styles.subtitle, { color: t.muted }]}>Mancala games from across Africa and beyond</Text>
+
+        {VARIANTS.map((v) => {
+          const expanded = open === v.id;
+          return (
+            <View key={v.id} style={[styles.card, { backgroundColor: t.card, borderColor: expanded ? t.accent : t.border }]}>
+              <Pressable onPress={() => setOpen(expanded ? null : v.id)} accessibilityRole="button" accessibilityState={{ expanded }}>
+                <Text style={[styles.cardTitle, { color: t.text }]}>{v.title}</Text>
+                <Text style={[styles.origin, { color: t.accent }]}>{v.origin}</Text>
+                <Text style={[styles.blurb, { color: t.muted }]}>{v.blurb}</Text>
+              </Pressable>
+              {expanded && (
+                <View style={styles.choices}>
+                  <Text style={[styles.choiceLabel, { color: t.muted }]}>Play against</Text>
+                  <View style={styles.chips}>
+                    {OPPONENTS.map((o) => (
+                      <Pressable
+                        key={o.id}
+                        accessibilityRole="button"
+                        onPress={() => router.push({ pathname: '/game/[variant]', params: { variant: v.id, opponent: o.id } })}
+                        style={({ pressed }) => [
+                          styles.chip,
+                          { backgroundColor: o.id === 'local' ? t.card : t.accent, borderColor: t.accent, opacity: pressed ? 0.7 : 1 },
+                        ]}
+                      >
+                        <Text style={{ color: o.id === 'local' ? t.accent : '#fff', fontWeight: '700' }}>{o.label}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+              )}
+            </View>
+          );
+        })}
+
+        <Text style={[styles.footer, { color: t.muted }]}>Online play and Bao la Kiswahili are coming soon.</Text>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: { padding: 16, gap: 12, maxWidth: 640, width: '100%', alignSelf: 'center' },
+  title: { fontSize: 44, fontWeight: '900', letterSpacing: -1, marginTop: 24 },
+  subtitle: { fontSize: 16, marginBottom: 12 },
+  card: { borderRadius: 16, borderWidth: 2, padding: 16 },
+  cardTitle: { fontSize: 20, fontWeight: '800' },
+  origin: { fontSize: 13, fontWeight: '700', marginTop: 2, textTransform: 'uppercase', letterSpacing: 0.5 },
+  blurb: { fontSize: 15, marginTop: 6 },
+  choices: { marginTop: 14 },
+  choiceLabel: { fontSize: 13, marginBottom: 8 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 999, borderWidth: 2, minHeight: 44, justifyContent: 'center' },
+  footer: { textAlign: 'center', marginTop: 12, fontSize: 13 },
+});
