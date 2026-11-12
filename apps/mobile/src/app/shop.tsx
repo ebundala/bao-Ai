@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Pit } from '@/components/Pit';
 import { BOARD_COLORS } from '@/game/themes';
+import { useMonetize } from '@/monetize/context';
+import type { StoreItem } from '@/monetize/purchases.types';
 import { BoardColorsOverride, equippedTheme, useAccount } from '@/online/account';
 import { buyTheme, equipTheme, errorText } from '@/online/api';
 import { useTheme } from '@/theme';
@@ -27,6 +29,8 @@ function Preview({ id }: { id: ThemeId }) {
 export default function ShopScreen() {
   const t = useTheme();
   const { wallet, online } = useAccount();
+  const m = useMonetize();
+  const [shopBusy, setShopBusy] = useState(false);
   const [busy, setBusy] = useState<ThemeId | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const owned = new Set(wallet?.owned ?? ['classic']);
@@ -49,6 +53,31 @@ export default function ShopScreen() {
     }
   };
 
+  const run = async (fn: () => Promise<string | null>) => {
+    setShopBusy(true);
+    setMessage(null);
+    try {
+      setMessage(await fn());
+    } catch (e) {
+      setMessage(errorText(e));
+    } finally {
+      setShopBusy(false);
+    }
+  };
+
+  const storeButton = (item: StoreItem) => (
+    <Pressable
+      key={item.id}
+      accessibilityRole="button"
+      disabled={shopBusy || (item.kind === 'noAds' && m.adsRemoved)}
+      onPress={() => run(() => m.buy(item))}
+      style={[styles.getRow, { borderColor: t.border, opacity: item.kind === 'noAds' && m.adsRemoved ? 0.5 : 1 }]}
+    >
+      <Text style={[styles.getTitle, { color: t.text }]}>{item.kind === 'noAds' && m.adsRemoved ? 'Ads removed' : item.title}</Text>
+      <Text style={{ color: t.accent, fontWeight: '800' }}>{item.price}</Text>
+    </Pressable>
+  );
+
   return (
     <ScrollView contentContainerStyle={styles.page}>
       <Stack.Screen options={{ title: 'Boards' }} />
@@ -57,6 +86,29 @@ export default function ShopScreen() {
       </Text>
       <Text style={{ color: t.muted }}>Earn coins by playing online and with the daily bonus.</Text>
       {message && <Text style={{ color: t.accent, fontWeight: '700' }}>{message}</Text>}
+
+      {online && (m.adsReady || m.items.length > 0) && (
+        <View style={[styles.getCard, { backgroundColor: t.card, borderColor: t.border }]}>
+          <Text style={[styles.name, { color: t.text }]}>Get coins</Text>
+          {m.adsReady && (
+            <Pressable
+              accessibilityRole="button"
+              disabled={shopBusy}
+              onPress={() => run(m.watchAdForCoins)}
+              style={[styles.getRow, { borderColor: t.border }]}
+            >
+              <Text style={[styles.getTitle, { color: t.text }]}>Watch an ad</Text>
+              <Text style={{ color: t.accent, fontWeight: '800' }}>+25</Text>
+            </Pressable>
+          )}
+          {m.items.map(storeButton)}
+          {m.items.length > 0 && (
+            <Pressable accessibilityRole="button" onPress={() => run(m.restore)} style={styles.restore}>
+              <Text style={{ color: t.muted, fontWeight: '700' }}>Restore purchases</Text>
+            </Pressable>
+          )}
+        </View>
+      )}
 
       {IDS.map((id) => {
         const has = owned.has(id);
@@ -96,5 +148,9 @@ const styles = StyleSheet.create({
   preview: { flexDirection: 'row', borderRadius: 12, borderWidth: 2, padding: 6 },
   info: { flex: 1, gap: 8 },
   name: { fontSize: 17, fontWeight: '800' },
+  getCard: { borderWidth: 2, borderRadius: 16, padding: 14, gap: 8 },
+  getRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderWidth: 1, borderRadius: 12, padding: 12, minHeight: 48 },
+  getTitle: { fontSize: 16, fontWeight: '700' },
+  restore: { alignSelf: 'center', padding: 10, minHeight: 44, justifyContent: 'center' },
   button: { alignSelf: 'flex-start', borderRadius: 999, borderWidth: 2, paddingHorizontal: 16, paddingVertical: 8, minHeight: 40, justifyContent: 'center' },
 });

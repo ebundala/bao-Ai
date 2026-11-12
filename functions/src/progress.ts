@@ -1,4 +1,7 @@
 import {
+  AD_REWARD,
+  AD_REWARDS_PER_DAY,
+  COIN_PACKS,
   DAILY_BONUS,
   isThemeId,
   OnlineGame,
@@ -92,4 +95,41 @@ export function equipTheme(wallet: Wallet, raw: unknown): Wallet {
   if (!isThemeId(raw)) throw new GameError('invalid-argument', 'Unknown board');
   if (!wallet.owned.includes(raw)) throw new GameError('failed-precondition', 'Buy this board first');
   return { ...wallet, equipped: raw };
+}
+
+/**
+ * Coins for watching a rewarded ad. The client reports the reward, so it is
+ * capped per day. (Server-side verification from AdMob can replace this later.)
+ */
+export function claimAdReward(wallet: Wallet, now: number): Wallet {
+  const day = utcDay(now);
+  const count = wallet.adDay === day ? (wallet.adCount ?? 0) : 0;
+  if (count >= AD_REWARDS_PER_DAY) throw new GameError('failed-precondition', 'That’s all the ad rewards for today');
+  return { ...wallet, coins: wallet.coins + AD_REWARD, adDay: day, adCount: count + 1 };
+}
+
+/** The parts of a RevenueCat webhook event we use. */
+export interface PurchaseEvent {
+  id: string;
+  type: string;
+  app_user_id: string;
+  product_id?: string;
+  environment?: string;
+}
+
+/**
+ * Coin change for a store event: + pack size for a purchase of a coin pack,
+ * - pack size when it is refunded. Everything else (e.g. remove-ads, which the
+ * app reads from RevenueCat directly) changes nothing here.
+ */
+export function coinsForEvent(e: PurchaseEvent): number {
+  const pack = e.product_id ? COIN_PACKS[e.product_id] : undefined;
+  if (!pack) return 0;
+  if (e.type === 'NON_RENEWING_PURCHASE' || e.type === 'INITIAL_PURCHASE') return pack;
+  if (e.type === 'CANCELLATION') return -pack;
+  return 0;
+}
+
+export function applyCoins(wallet: Wallet, delta: number): Wallet {
+  return { ...wallet, coins: Math.max(0, wallet.coins + delta) };
 }

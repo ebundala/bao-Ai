@@ -1,6 +1,8 @@
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, Transaction } from 'firebase-admin/firestore';
-import { CallableRequest, HttpsError, onCall } from 'firebase-functions/v2/https';
+import { timingSafeEqual } from 'node:crypto';
+import { defineSecret } from 'firebase-functions/params';
+import { CallableRequest, HttpsError, onCall, onRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import {
   applySubmittedMove,
@@ -21,13 +23,18 @@ import {
   resign as resignLogic,
 } from './logic';
 import {
+  AD_REWARDS_PER_DAY,
   Friend,
   Profile,
   VariantId,
   Wallet,
 } from '@bao/engine';
 import {
+  applyCoins,
   buyTheme as buyThemeLogic,
+  claimAdReward as claimAdRewardLogic,
+  coinsForEvent,
+  PurchaseEvent,
   claimDaily,
   defaultProfile,
   defaultWallet,
@@ -442,3 +449,62 @@ export const challengeFriend = onCall({ region: REGION }, (req) =>
     throw new HttpsError('resource-exhausted', 'Could not create an invite, please try again');
   }),
 );
+
+/** Coins for a rewarded ad (capped per day). */
+export const claimAdReward = onCall({ region: REGION }, (req) =>
+  guard(async () => {
+    const uid = uidOf(req);
+    return db.runTransaction(async (tx) => {
+      const wallet = claimAdRewardLogic(await readWallet(tx, uid), Date.now());
+      tx.set(walletRef(uid), wallet);
+      return { coins: wallet.coins, left: Math.max(0, AD_REWARDS_PER_DAY - (wallet.adCount ?? 0)) };
+    });
+  }),
+);
+
+/** The exact Authorization header value configured in RevenueCat's webhook settings. */
+const revenuecatAuth = defineSecret('REVENUECAT_WEBHOOK_AUTH');
+
+const sameSecret = (given: string, expected: string) => {
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+};
+
+/**
+ * RevenueCat calls this for store events. Coin packs are credited here, on the
+ * server, never by the app. Events can be delivered more than once, so each
+ * event id is recorded and applied only once.
+ */
+export const revenuecatWebhook = onRequest({ region: REGION, secrets: [revenuecatAuth] }, async (req, res) => {
+  const expected = revenuecatAuth.value();
+  // Fail closed: no secret configured means no request is trusted.
+  if (req.method !== 'POST' || !expected || !sameSecret(req.get('authorization') ?? '', expected)) {
+    res.status(401).send('unauthorized');
+    return;
+  }
+  const event = (req.body ?? {}).event as PurchaseEvent | undefined;
+  if (!event || typeof event.id !== 'string' || typeof event.app_user_id !== 'string' || typeof event.type !== 'string') {
+    res.status(400).send('bad event');
+    return;
+  }
+  const delta = coinsForEvent(event);
+  // Purchases made before sign-in carry an anonymous RevenueCat id with no wallet.
+  if (delta !== 0 && !event.app_user_id.startsWith('$RCAnonymousID')) {
+    const seenRef = db.collection('purchaseEvents').doc(event.id);
+    await db.runTransaction(async (tx) => {
+      if ((await tx.get(seenRef)).exists) return;
+      const wallet = await readWallet(tx, event.app_user_id);
+      tx.set(walletRef(event.app_user_id), applyCoins(wallet, delta));
+      tx.set(seenRef, {
+        type: event.type,
+        productId: event.product_id ?? null,
+        uid: event.app_user_id,
+        delta,
+        environment: event.environment ?? null,
+        at: Date.now(),
+      });
+    });
+  }
+  res.status(200).send('ok');
+});

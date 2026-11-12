@@ -6,6 +6,7 @@ import { deleteApp, FirebaseApp, initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth, signInAnonymously } from 'firebase/auth';
 import { collection, connectFirestoreEmulator, doc, getDoc, getDocs, getFirestore, limit, orderBy, query, setDoc } from 'firebase/firestore';
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
+import { readFileSync } from 'node:fs';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { OnlineGame } from '../../src/logic';
 
@@ -174,6 +175,31 @@ describe('online play', () => {
     expect(await errorCode(cal.call('challengeFriend', { uid: ben.uid, variant: 'kalah' }))).toBe(
       'functions/permission-denied',
     );
+  });
+
+  it('pays capped ad rewards and credits coin packs from RevenueCat exactly once', async () => {
+    const dee = await player('dee');
+    expect(await dee.call('claimAdReward', {})).toEqual({ coins: 25, left: 4 });
+
+    const secret = readFileSync(new URL('../../.secret.local', import.meta.url), 'utf8').match(/REVENUECAT_WEBHOOK_AUTH=(.*)/)![1]!.trim();
+    const url = 'http://127.0.0.1:5001/demo-bao/europe-west1/revenuecatWebhook';
+    const post = (auth: string, event: object) =>
+      fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: auth },
+        body: JSON.stringify({ api_version: '1.0', event }),
+      }).then((r) => r.status);
+    const buy = { id: 'evt-1', type: 'NON_RENEWING_PURCHASE', app_user_id: dee.uid, product_id: 'coins_500' };
+    const coins = async () => (await getDoc(doc(dee.db, 'wallets', dee.uid))).data()?.coins;
+
+    expect(await post('wrong', buy)).toBe(401);
+    expect(await coins()).toBe(25);
+    expect(await post(secret, buy)).toBe(200);
+    expect(await post(secret, buy)).toBe(200); // retried delivery
+    expect(await coins()).toBe(525);
+    expect(await post(secret, { ...buy, id: 'evt-2', type: 'CANCELLATION' })).toBe(200);
+    expect(await coins()).toBe(25);
+    expect(await post(secret, { nonsense: true })).toBe(400);
   });
 
   it('requires sign-in and a valid variant', async () => {

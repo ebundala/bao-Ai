@@ -3,6 +3,7 @@ import type { Player, VariantId } from '@bao/engine';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo } from 'react';
 import { GameView, ToolButton } from '@/components/GameView';
+import { useMonetize } from '@/monetize/context';
 import { AI_PLAYER, Opponent, useLocalGame } from '@/game/useLocalGame';
 import { VARIANTS, variantInfo } from '@/game/variants';
 
@@ -16,6 +17,12 @@ export default function LocalGameScreen() {
   const info = variantInfo(variantId);
   const game = useLocalGame(variantId, opponent);
   const { state, frame, animating, isAiTurn } = game;
+  const { afterGame } = useMonetize();
+  // Ads only ever appear between games: when starting a new one after a finished game.
+  const newGame = () => {
+    if (state.winner !== null) afterGame();
+    game.restart();
+  };
 
   const vsAi = opponent.kind === 'ai';
   const name = (p: Player) => (vsAi ? (p === AI_PLAYER ? 'Computer' : 'You') : p === 0 ? 'South' : 'North');
@@ -55,7 +62,7 @@ export default function LocalGameScreen() {
         toolbar={
           <>
             <ToolButton label="Undo" disabled={!game.canUndo} onPress={game.undo} />
-            <ToolButton label="New game" onPress={game.restart} />
+            <ToolButton label="New game" onPress={newGame} />
           </>
         }
       />

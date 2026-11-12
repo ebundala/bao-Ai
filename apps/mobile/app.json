@@ -24,7 +24,15 @@
     "scheme": "bao",
     "plugins": [
       "expo-router",
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": "ca-app-pub-3940256099942544~3347511713",
+          "iosAppId": "ca-app-pub-3940256099942544~1458002511",
+          "userTrackingUsageDescription": "This lets us show you more relevant ads. Bao works the same either way."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

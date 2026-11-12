@@ -24,6 +24,7 @@ export const registerPushToken = call<{ token: string }, { ok: true }>('register
 
 export const setName = call<{ name: string }, { name: string }>('setName');
 export const claimDailyBonus = call<Record<string, never>, { coins: number }>('claimDailyBonus');
+export const claimAdReward = call<Record<string, never>, { coins: number; left: number }>('claimAdReward');
 export const buyTheme = call<{ theme: ThemeId }, { coins: number; equipped: ThemeId }>('buyTheme');
 export const equipTheme = call<{ theme: ThemeId }, { equipped: ThemeId }>('equipTheme');
 export const addFriend = call<{ gameId: string }, Friend>('addFriend');

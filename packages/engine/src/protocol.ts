@@ -79,6 +79,9 @@ export interface Wallet {
   equipped: ThemeId;
   /** Epoch ms of the last daily bonus. */
   lastDaily: number;
+  /** Rewarded-ad coins claimed today (UTC day number and count). */
+  adDay?: number;
+  adCount?: number;
 }
 
 /** Document at friends/{uid}/list/{friendUid}. */
@@ -102,3 +105,10 @@ export const isThemeId = (t: unknown): t is ThemeId => typeof t === 'string' && 
 /** Coins for finishing an online game. */
 export const REWARD = { win: 20, draw: 10, loss: 5 } as const;
 export const DAILY_BONUS = 50;
+/** Coins for watching a rewarded ad, and how many times a day. */
+export const AD_REWARD = 25;
+export const AD_REWARDS_PER_DAY = 5;
+/** Coin packs sold through the app stores (RevenueCat product ids). */
+export const COIN_PACKS: Record<string, number> = { coins_500: 500, coins_1500: 1500 };
+/** RevenueCat entitlement that turns ads off. */
+export const NO_ADS_ENTITLEMENT = 'no_ads';

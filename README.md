@@ -50,6 +50,23 @@ and a development or store build: Expo Go on Android has no remote push.
 Until then the app skips push registration silently. The emulators never send
 real pushes.
 
+### Ads and in-app purchases
+
+Both need a development or store build (`eas build --profile development`):
+Expo Go and the web skip them. Without configuration the app shows Google's
+**test** ads and keeps purchases switched off.
+
+- **AdMob**: replace the sample app IDs in `apps/mobile/app.json` and set the
+  `EXPO_PUBLIC_ADMOB_*` ad unit IDs. Consent (EEA/UK) is requested before ads load.
+  Interstitials appear at most every 3rd finished game, 3+ minutes apart, never
+  during play, and never after "Remove ads".
+- **RevenueCat**: create products `remove_ads` (unlocks entitlement `no_ads`),
+  `coins_500` and `coins_1500` in Play Console / App Store Connect and in a
+  RevenueCat offering, then set the `EXPO_PUBLIC_REVENUECAT_*` keys.
+  Coin packs are credited by the server: point a RevenueCat webhook at the
+  `revenuecatWebhook` function and store its Authorization header value with
+  `firebase functions:secrets:set REVENUECAT_WEBHOOK_AUTH`.
+
 ### Web hosting
 
 `firebase.json` serves the web build from `apps/mobile/dist` and rewrites every

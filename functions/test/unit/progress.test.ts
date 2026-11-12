@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { GameError, newGame, resign } from '../../src/logic';
 import {
+  applyCoins,
   buyTheme,
+  claimAdReward,
+  coinsForEvent,
   claimDaily,
   defaultProfile,
   defaultWallet,
@@ -85,5 +88,32 @@ describe('wallet', () => {
     expect(code(() => buyTheme(w, 'plaid'))).toBe('invalid-argument');
     expect(equipTheme(w, 'classic').equipped).toBe('classic');
     expect(code(() => equipTheme(w, 'gold'))).toBe('failed-precondition');
+  });
+});
+
+describe('ad rewards', () => {
+  it('pays 25 coins up to 5 times per UTC day', () => {
+    let w = defaultWallet();
+    for (let i = 0; i < 5; i++) w = claimAdReward(w, T0 + i);
+    expect(w.coins).toBe(125);
+    expect(code(() => claimAdReward(w, T0 + 10))).toBe('failed-precondition');
+    expect(claimAdReward(w, T0 + 86_400_000).coins).toBe(150);
+  });
+});
+
+describe('store events', () => {
+  const ev = (type: string, product_id?: string) => ({ id: 'e1', type, app_user_id: 'u', product_id });
+  it('grants coin packs on purchase and takes them back on refund', () => {
+    expect(coinsForEvent(ev('NON_RENEWING_PURCHASE', 'coins_500'))).toBe(500);
+    expect(coinsForEvent(ev('INITIAL_PURCHASE', 'coins_1500'))).toBe(1500);
+    expect(coinsForEvent(ev('CANCELLATION', 'coins_500'))).toBe(-500);
+  });
+  it('ignores other products and event types', () => {
+    expect(coinsForEvent(ev('NON_RENEWING_PURCHASE', 'remove_ads'))).toBe(0);
+    expect(coinsForEvent(ev('RENEWAL', 'coins_500'))).toBe(0);
+    expect(coinsForEvent(ev('TEST'))).toBe(0);
+  });
+  it('never takes a wallet below zero', () => {
+    expect(applyCoins({ ...defaultWallet(), coins: 100 }, -500).coins).toBe(0);
   });
 });

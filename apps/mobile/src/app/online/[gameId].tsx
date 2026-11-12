@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { GameView, ToolButton } from '@/components/GameView';
 import { variantInfo } from '@/game/variants';
+import { useMonetize } from '@/monetize/context';
 import { addFriend, errorText } from '@/online/api';
 import { useOnlineGame } from '@/online/useOnlineGame';
 import { useTheme } from '@/theme';
@@ -15,6 +16,7 @@ export default function OnlineGameScreen() {
   const { gameId } = useLocalSearchParams<{ gameId: string }>();
   const g = useOnlineGame(gameId);
   const [friendNote, setFriendNote] = useState<string | null>(null);
+  const { afterGame } = useMonetize();
 
   // Both players asked for a rematch: follow them into the new game.
   const rematchId = g.game?.rematchGameId;
@@ -91,7 +93,13 @@ export default function OnlineGameScreen() {
             <>
               <ToolButton label={rematchLabel} disabled={iAsked} onPress={g.rematch} />
               <ToolButton label="Add friend" disabled={!!friendNote} onPress={befriend} />
-              <ToolButton label="Home" onPress={() => router.dismissTo('/')} />
+              <ToolButton
+                label="Home"
+                onPress={() => {
+                  afterGame();
+                  router.dismissTo('/');
+                }}
+              />
             </>
           )
         }
