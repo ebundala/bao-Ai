@@ -7,6 +7,8 @@ export const restFrame = (s: GameState): Frame => ({
   stores: s.stores,
   hand: 0,
   active: null,
+  store: null,
+  mover: s.toMove,
   ms: 0,
   captured: null,
 });

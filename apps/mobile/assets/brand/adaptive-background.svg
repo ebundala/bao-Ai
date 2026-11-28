@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<defs>
+  <linearGradient id="adaptive-background-wood" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#A9652C"/><stop offset="0.55" stop-color="#8A4A1D"/><stop offset="1" stop-color="#6B3513"/>
+  </linearGradient>
+  <linearGradient id="adaptive-background-woodEdge" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#C27A3A"/><stop offset="1" stop-color="#4A230C"/>
+  </linearGradient>
+  <radialGradient id="adaptive-background-pit" cx="0.5" cy="0.42" r="0.6">
+    <stop offset="0" stop-color="#24110A"/><stop offset="0.7" stop-color="#3A1C0D"/><stop offset="1" stop-color="#5A2C12"/>
+  </radialGradient>
+  <radialGradient id="adaptive-background-seed" cx="0.38" cy="0.32" r="0.75">
+    <stop offset="0" stop-color="#FFF8E6"/><stop offset="0.6" stop-color="#F0DDB4"/><stop offset="1" stop-color="#C9AE80"/>
+  </radialGradient>
+  <radialGradient id="adaptive-background-sky" cx="0.5" cy="0.38" r="0.75">
+    <stop offset="0" stop-color="#F0B460"/><stop offset="0.55" stop-color="#D08333"/><stop offset="1" stop-color="#9A4C17"/>
+  </radialGradient>
+  <filter id="adaptive-background-shadow" x="-20%" y="-20%" width="140%" height="160%">
+    <feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#2A1206" flood-opacity="0.45"/>
+  </filter>
+  <filter id="adaptive-background-seedShadow" x="-50%" y="-50%" width="200%" height="200%">
+    <feDropShadow dx="0" dy="3" stdDeviation="2.5" flood-color="#120804" flood-opacity="0.6"/>
+  </filter>
+</defs>
+<rect width="1024" height="1024" fill="url(#adaptive-background-sky)"/>
+<g transform="translate(0.0 0.0) scale(1.0)">
+  
+</g>
+</svg>

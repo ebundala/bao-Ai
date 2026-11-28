@@ -8,6 +8,7 @@ import { useT } from '@/i18n';
 import { useMonetize } from '@/monetize/context';
 import { track } from '@/monitoring/analytics';
 import { addFriend, errorText } from '@/online/api';
+import { useChat } from '@/online/useChat';
 import { useOnlineGame } from '@/online/useOnlineGame';
 import { useTheme } from '@/theme';
 
@@ -17,6 +18,7 @@ export default function OnlineGameScreen() {
   const tr = useT();
   const { gameId } = useLocalSearchParams<{ gameId: string }>();
   const g = useOnlineGame(gameId);
+  const chat = useChat(gameId, g.uid);
   const [friendNote, setFriendNote] = useState<string | null>(null);
   const { afterGame } = useMonetize();
 
@@ -57,11 +59,11 @@ export default function OnlineGameScreen() {
   const opponentName = game.names?.[other] ?? tr('game.opponent');
   const rating = (p: Player) => {
     const r = game.ratings?.[p];
-    if (r === undefined) return '';
+    if (r === undefined) return undefined;
     const d = game.ratingDelta?.[p];
-    return d === undefined || d === null ? ` (${r})` : ` (${r + d}, ${d >= 0 ? '+' : ''}${d})`;
+    return d === undefined || d === null ? `${r}` : `${r + d} (${d >= 0 ? '+' : ''}${d})`;
   };
-  const name = (p: Player) => (p === seat ? tr('game.you') : opponentName) + rating(p);
+  const name = (p: Player) => (p === seat ? tr('game.you') : opponentName);
   const befriend = () =>
     addFriend({ gameId }).then(
       (f) => setFriendNote(tr('game.friendAdded', { name: f.name })),
@@ -85,15 +87,23 @@ export default function OnlineGameScreen() {
           : why
             ? tr('game.youLostReason', { reason: why })
             : tr('game.youLost');
+    // Winner takes the pot; a draw hands the stakes back.
+    if (game.stake) {
+      const pot =
+        game.winner === 'draw'
+          ? tr('game.potBack')
+          : tr(game.winner === seat ? 'game.potWon' : 'game.potLost', { n: game.winner === seat ? 2 * game.stake : game.stake });
+      status = `${status} · ${pot}`;
+    }
   } else if (g.animating) {
     status = g.frame.hand > 0 ? tr('game.sowingHand', { n: g.frame.hand }) : tr('game.sowing');
   } else {
-    status = `${tr(g.myTurn ? 'game.yourTurn' : 'game.opponentTurn')} · ${g.secondsLeft}s`;
+    status = tr(g.myTurn ? 'game.yourTurn' : 'game.opponentTurn');
   }
 
   return (
     <>
-      <Stack.Screen options={{ title: tr('game.onlineTitle', { title: info.title }) }} />
+      <Stack.Screen options={{ title: game.league ? `${tr('league.match')} · ${info.title}` : tr('game.onlineTitle', { title: info.title }) }} />
       <GameView
         info={info}
         variant={g.variant}
@@ -103,7 +113,11 @@ export default function OnlineGameScreen() {
         onPlay={g.play}
         bottom={seat}
         name={name}
+        detail={rating}
+        chat={chat}
         status={status}
+        clock={game.status === 'active' && !g.animating ? g.secondsLeft : null}
+        over={game.status === 'finished' && !g.animating}
         notice={
           g.error ??
           friendNote ??
@@ -111,10 +125,23 @@ export default function OnlineGameScreen() {
         }
         toolbar={
           game.status === 'active' ? (
-            <ToolButton label={tr('game.resign')} onPress={g.resign} />
+            <>
+              <ToolButton label={tr('game.resign')} onPress={g.resign} />
+              <ToolButton
+                label={tr('game.rules')}
+                onPress={() => router.push({ pathname: '/guide/[topic]', params: { topic: game.variant } })}
+              />
+            </>
           ) : (
             <>
-              <ToolButton label={rematchLabel} disabled={iAsked} onPress={g.rematch} />
+              {game.league ? (
+                <ToolButton
+                  label={tr('league.back')}
+                  onPress={() => router.dismissTo({ pathname: '/leagues/[id]', params: { id: game.league!.id } })}
+                />
+              ) : (
+                <ToolButton label={rematchLabel} disabled={iAsked} onPress={g.rematch} />
+              )}
               <ToolButton label={tr('game.addFriend')} disabled={!!friendNote} onPress={befriend} />
               <ToolButton
                 label={tr('game.home')}

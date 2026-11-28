@@ -15,8 +15,12 @@ export function inviteMessage(code: string, gameTitle: string): string {
 }
 
 /** Opens the share sheet (WhatsApp, SMS, …). Falls back to copying on desktop web. */
-export async function shareInvite(code: string, gameTitle: string): Promise<'shared' | 'copied'> {
-  const message = inviteMessage(code, gameTitle);
+export function shareInvite(code: string, gameTitle: string): Promise<'shared' | 'copied'> {
+  return shareText(inviteMessage(code, gameTitle));
+}
+
+/** Shares a message through the share sheet, or copies it where there is none. */
+export async function shareText(message: string): Promise<'shared' | 'copied'> {
   if (Platform.OS === 'web') {
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {

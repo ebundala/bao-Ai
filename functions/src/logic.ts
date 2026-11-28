@@ -6,6 +6,7 @@ import {
   Move,
   OnlineGame,
   other,
+  playbackMs,
   Player,
   QueueTicket,
   VariantId,
@@ -107,7 +108,8 @@ export function applySubmittedMove(
     endReason: finished ? 'normal' : null,
     lastMove: move,
     lastEvents: result.events,
-    turnDeadline: now + TURN_MS,
+    // The next player first watches this move play out; that time is on the house.
+    turnDeadline: now + playbackMs(result.events) + TURN_MS,
     updatedAt: now,
   };
 }

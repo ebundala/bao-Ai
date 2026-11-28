@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GameError, newGame, resign } from '../../src/logic';
-import { PRO_LIFETIME } from '@bao/engine';
+import { ONLINE_STAKE, PRO_LIFETIME, STARTER_COINS } from '@bao/engine';
 import {
   applyCoins,
   buyTheme,
@@ -14,6 +14,7 @@ import {
   settleGame,
   proUntilFromSubscriber,
   settleExpiredPro,
+  takeStake,
   validateName,
 } from '../../src/progress';
 
@@ -39,22 +40,37 @@ describe('elo', () => {
 
 describe('settleGame', () => {
   it('updates ratings (zero-sum), stats and coins for both players', () => {
-    const g = resign(newGame('oware', 'a', 'b', T0, () => 0.1), 'a', T0); // b (North) wins
+    const g = { ...resign(newGame('oware', 'a', 'b', T0, () => 0.1), 'a', T0), stake: ONLINE_STAKE }; // b (North) wins
     const up = settleGame(g, [defaultProfile('a', T0), defaultProfile('b', T0)]);
     expect(up.ratingDelta).toEqual([-16, 16]);
     expect(up.profiles[0].ratings.oware).toBe(1184);
     expect(up.profiles[1].ratings.oware).toBe(1216);
     expect(up.profiles[1].stats.oware).toEqual({ played: 1, won: 1, drawn: 0 });
     expect(up.profiles[0].stats.oware).toEqual({ played: 1, won: 0, drawn: 0 });
-    expect(up.coins).toEqual([5, 20]);
+    // Winner takes all: both stakes.
+    expect(up.coins).toEqual([0, 2 * ONLINE_STAKE]);
   });
 
   it('treats a draw as half a point', () => {
-    const g = { ...resign(newGame('kalah', 'a', 'b', T0, () => 0.1), 'a', T0), winner: 'draw' as const };
+    const g = { ...resign(newGame('kalah', 'a', 'b', T0, () => 0.1), 'a', T0), winner: 'draw' as const, stake: ONLINE_STAKE };
     const up = settleGame(g, [defaultProfile('a', T0), defaultProfile('b', T0)]);
     expect(up.ratingDelta).toEqual([0, 0]);
-    expect(up.coins).toEqual([10, 10]);
+    // A draw hands each stake back.
+    expect(up.coins).toEqual([ONLINE_STAKE, ONLINE_STAKE]);
     expect(up.profiles[0].stats.kalah?.drawn).toBe(1);
+  });
+
+  it('pays nothing for games from before stakes', () => {
+    const g = resign(newGame('kalah', 'a', 'b', T0, () => 0.1), 'a', T0);
+    expect(settleGame(g, [defaultProfile('a', T0), defaultProfile('b', T0)]).coins).toEqual([0, 0]);
+  });
+});
+
+describe('online stake', () => {
+  it('starts players with enough for a few games and takes the stake only if they have it', () => {
+    expect(defaultWallet().coins).toBe(STARTER_COINS);
+    expect(takeStake({ ...defaultWallet(), coins: 7 }, ONLINE_STAKE, true).coins).toBe(2);
+    expect(code(() => takeStake({ ...defaultWallet(), coins: ONLINE_STAKE - 1 }, ONLINE_STAKE, true))).toBe('failed-precondition');
   });
 });
 
@@ -74,7 +90,7 @@ describe('names', () => {
 
 describe('wallet', () => {
   it('pays the daily bonus once per UTC day', () => {
-    const w = claimDaily(defaultWallet(), T0);
+    const w = claimDaily({ ...defaultWallet(), coins: 0 }, T0);
     expect(w.coins).toBe(50);
     expect(code(() => claimDaily(w, T0 + 3_600_000))).toBe('failed-precondition');
     expect(claimDaily(w, T0 + 86_400_000).coins).toBe(100);
@@ -96,7 +112,7 @@ describe('wallet', () => {
 
 describe('ad rewards', () => {
   it('pays 25 coins up to 5 times per UTC day', () => {
-    let w = defaultWallet();
+    let w = { ...defaultWallet(), coins: 0 };
     for (let i = 0; i < 5; i++) w = claimAdReward(w, T0 + i);
     expect(w.coins).toBe(125);
     expect(code(() => claimAdReward(w, T0 + 10))).toBe('failed-precondition');

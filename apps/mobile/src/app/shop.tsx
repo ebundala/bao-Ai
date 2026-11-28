@@ -11,6 +11,8 @@ import type { StoreItem } from '@/monetize/purchases.types';
 import { BoardColorsOverride, equippedTheme, useAccount } from '@/online/account';
 import { buyTheme, equipTheme, errorText } from '@/online/api';
 import { useTheme } from '@/theme';
+import { Coin } from '@/components/Coin';
+import { useStake } from '@/components/Stake';
 
 const IDS = Object.keys(THEMES) as ThemeId[];
 
@@ -40,7 +42,7 @@ export default function ShopScreen() {
   // Pro unlocks every board: it can be used without buying it.
   const usable = (id: ThemeId) => owned.has(id) || m.isPro;
   const equipped = equippedTheme(wallet);
-  const coins = wallet?.coins ?? 0;
+  const coins = useStake().coins ?? 0; // a new player's wallet isn't saved yet: they have the starter coins
 
   const act = async (id: ThemeId) => {
     setBusy(id);
@@ -87,9 +89,10 @@ export default function ShopScreen() {
   return (
     <ScrollView contentContainerStyle={styles.page}>
       <Stack.Screen options={{ title: tr('shop.title') }} />
-      <Text style={[styles.coins, { color: t.text }]} accessibilityLabel={tr('shop.have', { n: coins })}>
-        🪙 {coins}
-      </Text>
+      <View style={styles.coinRow} accessible accessibilityLabel={tr('shop.have', { n: coins })}>
+        <Coin size={32} />
+        <Text style={[styles.coins, { color: t.text }]}>{coins}</Text>
+      </View>
       <Text style={{ color: t.muted }}>{tr('shop.earn')}</Text>
       {message && <Text style={{ color: t.accent, fontWeight: '700' }}>{message}</Text>}
 
@@ -182,6 +185,7 @@ export default function ShopScreen() {
 
 const styles = StyleSheet.create({
   page: { padding: 16, gap: 12, maxWidth: 640, width: '100%', alignSelf: 'center' },
+  coinRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   coins: { fontSize: 28, fontWeight: '900', fontVariant: ['tabular-nums'] },
   card: { borderWidth: 2, borderRadius: 16, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 14 },
   preview: { flexDirection: 'row', borderRadius: 12, borderWidth: 2, padding: 6 },

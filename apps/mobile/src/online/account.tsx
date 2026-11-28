@@ -10,11 +10,13 @@ interface Account {
   uid: string | null;
   profile: Profile | null;
   wallet: Wallet | null;
+  /** The wallet has been read (null `wallet` then means a new player with none saved yet). */
+  walletLoaded: boolean;
   /** False when the game server can't be reached (local play still works). */
   online: boolean;
 }
 
-const AccountContext = createContext<Account>({ uid: null, profile: null, wallet: null, online: false });
+const AccountContext = createContext<Account>({ uid: null, profile: null, wallet: null, walletLoaded: false, online: false });
 
 /** Signs in anonymously in the background and keeps the player's profile and wallet live. */
 export function AccountProvider({ children }: { children: ReactNode }) {
@@ -22,6 +24,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [online, setOnline] = useState(false);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [wallet, setWallet] = useState<Wallet | null>(null);
+  const [walletLoaded, setWalletLoaded] = useState(false);
 
   useEffect(() => {
     ensureSignedIn().then(
@@ -38,14 +41,17 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!uid) return;
     const a = watchProfile(uid, setProfile);
-    const b = watchWallet(uid, setWallet);
+    const b = watchWallet(uid, (w) => {
+      setWallet(w);
+      setWalletLoaded(true);
+    });
     return () => {
       a();
       b();
     };
   }, [uid]);
 
-  return <AccountContext.Provider value={{ uid, profile, wallet, online }}>{children}</AccountContext.Provider>;
+  return <AccountContext.Provider value={{ uid, profile, wallet, walletLoaded, online }}>{children}</AccountContext.Provider>;
 }
 
 export const useAccount = () => useContext(AccountContext);

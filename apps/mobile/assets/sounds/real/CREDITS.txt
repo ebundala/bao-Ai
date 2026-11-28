@@ -1,0 +1,9 @@
+Realistic board sounds: trimmed and mixed from "Impact Sounds" (1.0) by Kenney (www.kenney.nl),
+Creative Commons Zero (CC0) — https://creativecommons.org/publicdomain/zero/1.0/
+
+drop_*.wav     impactWood_light_000-004
+capture_*.wav  impactWood_heavy_000-002
+pick_*.wav     impactGeneric_light_000-004, layered
+win.wav        impactBell_heavy_000
+
+The classic sounds in ../ are synthesized (see scripts in the repo history).

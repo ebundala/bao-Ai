@@ -1,6 +1,6 @@
 import type { Level } from '@bao/ai';
 import type { Player, VariantId } from '@bao/engine';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo } from 'react';
 import { GameView, ToolButton } from '@/components/GameView';
 import { useMonetize } from '@/monetize/context';
@@ -64,12 +64,18 @@ export default function LocalGameScreen() {
         onPlay={game.play}
         bottom={0}
         name={name}
+        bot={vsAi}
         status={status}
+        over={state.winner !== null && !animating}
         notice={animating ? null : game.notice}
         toolbar={
           <>
             <ToolButton label={tr('game.undo')} disabled={!game.canUndo} onPress={game.undo} />
             <ToolButton label={tr('game.newGame')} onPress={newGame} />
+            <ToolButton
+              label={tr('game.rules')}
+              onPress={() => router.push({ pathname: '/guide/[topic]', params: { topic: variantId } })}
+            />
           </>
         }
       />

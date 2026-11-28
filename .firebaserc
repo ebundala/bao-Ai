@@ -1,6 +1,7 @@
 {
   "projects": {
     "default": "demo-bao",
-    "prod": "bao-mancala"
+    "prod": "bao-mancala",
+    "staging": "medialook"
   }
 }

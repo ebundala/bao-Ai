@@ -1,9 +1,12 @@
 import { Variant } from '@bao/engine';
-import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { boardLayout, pitCenter } from '@/game/boardLayout';
+import { BOARD_PADDING, useBoardSizing } from '@/game/useBoardSizing';
 import type { Frame } from '@/game/playback';
 import type { VariantInfo } from '@/game/variants';
 import { useBoardColors } from '@/online/account';
-import { Pit } from './Pit';
+import { Pit, SeedDots } from './Pit';
+import { SowingHand } from './SowingHand';
 
 interface Props {
   info: VariantInfo;
@@ -13,81 +16,114 @@ interface Props {
   selectedPit: number | null;
   /** Pits drawn with a square outline (Bao la Kiswahili nyumba still owned). */
   squarePits?: Set<number>;
-  /** Rotate 180° so North's side is at the bottom (online play as North). */
+  /** Rotate 180° so North's side is nearest the viewer (online play as North). */
   flip?: boolean;
+  /** Pit size in px; defaults to what fits the window width. */
+  size?: number;
   onPitPress: (pit: number) => void;
 }
 
-const BOARD_PADDING = 10;
-const MAX_BOARD = 760;
-
-export function Board({ info, variant, frame, legalPits, selectedPit, squarePits, flip, onPitPress }: Props) {
+export function Board({ info, variant, frame, legalPits, selectedPit, squarePits, flip, size: fixedSize, onPitPress }: Props) {
   const t = useBoardColors();
-  const { width } = useWindowDimensions();
-  const cols = info.rows[0]!.length + (info.stores ? 2 : 0);
-  // Board padding + border, and store margins.
-  const avail = Math.min(width - 32, MAX_BOARD) - BOARD_PADDING * 2 - 6 - (info.stores ? 8 : 0);
-  const size = Math.floor(avail / cols);
-  const isBao = info.id.startsWith('bao');
-  const rows = flip ? info.rows.map((r) => r.slice().reverse()).reverse() : info.rows;
-  const [leftStore, rightStore]: [0 | 1, 0 | 1] = flip ? [0, 1] : [1, 0];
+  const fitted = useBoardSizing(info).size;
+  const size = fixedSize ?? fitted;
+  const layout = boardLayout(info, !!flip);
+  const target = frame.active !== null ? { pit: frame.active } : frame.store !== null ? { store: frame.store } : null;
+  const handAt = target ? pitCenter(info, layout, size, target) : null;
 
   const store = (player: 0 | 1) => (
-    <View style={[styles.store, { width: size, backgroundColor: t.pit, borderColor: t.pitRim }]}>
-      <Text style={[styles.storeCount, { color: t.seed, fontSize: size / 3 }]}>{frame.stores[player]}</Text>
+    <View
+      style={[
+        styles.store,
+        { width: size, marginHorizontal: 2 },
+        { backgroundColor: t.pit, borderColor: t.pitRim },
+      ]}
+      accessibilityLabel={`${player === 0 ? 'South' : 'North'} store, ${frame.stores[player]} seeds`}
+    >
+      <SeedDots count={frame.stores[player]} size={size} max={24} width={size * 0.7} />
+      {frame.stores[player] > 0 && (
+        <Text style={[styles.storeCount, { color: t.seed, fontSize: Math.max(11, size / 4) }]}>{frame.stores[player]}</Text>
+      )}
     </View>
   );
 
+  const groove = { borderColor: t.woodEdge };
+  const pit = (p: number) => (
+    <Pit
+      key={p}
+      size={size}
+      count={frame.pits[p]!}
+      legal={legalPits.has(p)}
+      selected={selectedPit === p}
+      active={frame.active === p}
+      captured={frame.captured === p}
+      square={squarePits?.has(p)}
+      label={`${variant.owner(p) === 0 ? 'South' : 'North'} pit ${p}`}
+      onPress={legalPits.has(p) ? () => onPitPress(p) : undefined}
+    />
+  );
+
+  const hand = (
+    <SowingHand
+      target={handAt}
+      hand={frame.hand}
+      size={size}
+      ms={frame.ms}
+      step={frame}
+      fromTop={frame.mover === (flip ? 0 : 1)}
+    />
+  );
+
   return (
-    <View style={[styles.board, { backgroundColor: t.wood, borderColor: t.woodEdge, padding: BOARD_PADDING }]}>
-      {info.stores && store(leftStore)}
+    <View
+      style={[
+        styles.board,
+        { flexDirection: 'row', backgroundColor: t.wood, borderColor: t.woodEdge, padding: BOARD_PADDING },
+      ]}
+    >
+      {info.stores && store(layout.firstStore)}
       <View>
-        {rows.map((row, r) => (
+        {layout.grid.map((row, r) => (
           <View
             key={r}
             style={[
               styles.row,
               // Bao: a groove between the two players' halves.
-              isBao && r === 2 && { borderTopWidth: 3, borderTopColor: t.woodEdge, marginTop: 4, paddingTop: 4 },
+              layout.divider === r && [styles.grooveRow, groove],
             ]}
           >
-            {row.map((pit) => (
-              <Pit
-                key={pit}
-                size={size}
-                count={frame.pits[pit]!}
-                legal={legalPits.has(pit)}
-                selected={selectedPit === pit}
-                active={frame.active === pit}
-                captured={frame.captured === pit}
-                square={squarePits?.has(pit)}
-                label={`${variant.owner(pit) === 0 ? 'South' : 'North'} pit ${pit}`}
-                onPress={legalPits.has(pit) ? () => onPitPress(pit) : undefined}
-              />
-            ))}
+            {row.map(pit)}
           </View>
         ))}
       </View>
-      {info.stores && store(rightStore)}
+      {info.stores && store(layout.lastStore)}
+      {hand}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   board: {
-    flexDirection: 'row',
     alignItems: 'stretch',
     alignSelf: 'center',
     borderRadius: 18,
     borderWidth: 3,
   },
   row: { flexDirection: 'row' },
+  grooveRow: { borderTopWidth: 3, marginTop: 4, paddingTop: 4 },
   store: {
     borderRadius: 999,
     borderWidth: 2,
-    marginHorizontal: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  storeCount: { fontWeight: '800', fontVariant: ['tabular-nums'] },
+  storeCount: {
+    position: 'absolute',
+    bottom: 6,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+    textShadowColor: 'rgba(0,0,0,0.9)',
+    textShadowRadius: 3,
+    textShadowOffset: { width: 0, height: 0 },
+  },
 });

@@ -73,3 +73,6 @@ dist/
 .firebase/
 firebase-debug.log
 .playwright-mcp/
+
+# Emulator data for the shopcare.store test server
+.emulator-data/

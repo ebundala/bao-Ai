@@ -9,7 +9,7 @@
   "scripts": {
     "build": "esbuild src/index.ts --bundle --platform=node --target=node22 --format=cjs --outfile=lib/index.js --external:firebase-admin --external:firebase-functions --tsconfig=tsconfig.json",
     "test": "vitest run test/unit",
-    "test:emulator": "pnpm build && ([ -f .secret.local ] || printf 'REVENUECAT_WEBHOOK_AUTH=local-test-secret\\n' > .secret.local) && firebase emulators:exec --config ../firebase.json --only auth,firestore,functions --project demo-bao \"vitest run test/emulator\"",
+    "test:emulator": "pnpm build && ([ -f .secret.local ] || printf 'REVENUECAT_WEBHOOK_AUTH=local-test-secret\\n' > .secret.local) && firebase emulators:exec --config ../firebase.json --only auth,firestore,functions --project demo-bao \"vitest run test/emulator/online.test.ts\" && firebase emulators:exec --config ../firebase.json --only auth,firestore,functions --project demo-bao \"vitest run test/emulator/social.test.ts\"",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

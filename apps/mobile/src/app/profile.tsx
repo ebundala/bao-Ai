@@ -8,9 +8,12 @@ import { analyticsAvailable, analyticsEnabled, setAnalyticsEnabled } from '@/mon
 import { useAccount } from '@/online/account';
 import { challengeFriend, claimDailyBonus, errorText, removeFriend, setName, watchFriends } from '@/online/api';
 import { useTheme } from '@/theme';
+import { Coin } from '@/components/Coin';
+import { useStake } from '@/components/Stake';
 
 export default function ProfileScreen() {
   const t = useTheme();
+  const { coins: stakeCoins } = useStake();
   const { t: tr, setting, setLanguage } = useI18n();
   const { uid, profile, wallet, online } = useAccount();
   const [stats, setStats] = useState(analyticsEnabled);
@@ -137,7 +140,10 @@ export default function ProfileScreen() {
       <View style={[styles.card, styles.coinsCard, { backgroundColor: t.card, borderColor: t.border }]}>
         <View>
           <Text style={[styles.label, { color: t.muted }]}>{tr('profile.coins')}</Text>
-          <Text style={[styles.big, { color: t.text }]}>{wallet?.coins ?? 0}</Text>
+          <View style={styles.coinRow}>
+            <Coin size={26} />
+            <Text style={[styles.big, { color: t.text }]}>{stakeCoins ?? '…'}</Text>
+          </View>
         </View>
         <Pressable
           accessibilityRole="button"
@@ -230,6 +236,7 @@ const styles = StyleSheet.create({
   page: { padding: 16, gap: 14, maxWidth: 640, width: '100%', alignSelf: 'center' },
   card: { borderWidth: 2, borderRadius: 16, padding: 16, gap: 10 },
   coinsCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  coinRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   label: { fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
   heading: { fontSize: 18, fontWeight: '800' },
   big: { fontSize: 34, fontWeight: '900', fontVariant: ['tabular-nums'] },

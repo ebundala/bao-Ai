@@ -1,0 +1,29 @@
+# Minimal reverse proxy for Bao's test backend: the Firebase emulators and the web app,
+# published as *--bao.shopcare.store (routes in bao.conf).
+#
+#   docker compose -f infra/remote-emulators/docker-compose.yml up -d
+#
+# Uses ports 80/443, the same as shopcare's own nginx: run one or the other. To run both,
+# set BAO_HTTP_PORT / BAO_HTTPS_PORT to free ports (the ingress must then forward those),
+# or use `scripts/remote-emulators.sh install` to add bao.conf to shopcare's nginx instead.
+name: bao-proxy
+
+services:
+  nginx:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    ports:
+      - "${BAO_HTTP_PORT:-80}:80"
+      - "${BAO_HTTPS_PORT:-443}:443"
+    extra_hosts:
+      # The emulators and web server listen on 172.17.0.1, which this name resolves to.
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./bao.conf:/etc/nginx/sites/bao.conf:ro
+      # The *.shopcare.store wildcard certificate from certbot (read-only).
+      - "${BAO_CERT_DIR:-${HOME}/projects/shopcare/db/webserver/cerbot-etc/certbot-etc}:/etc/letsencrypt:ro"
+    healthcheck:
+      test: ["CMD", "nginx", "-t", "-q"]
+      interval: 1m
+      timeout: 5s

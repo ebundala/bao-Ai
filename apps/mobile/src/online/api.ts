@@ -1,5 +1,5 @@
-import type { Friend, Invite, Move, OnlineGame, Profile, ThemeId, Ticket, VariantId, Wallet } from '@bao/engine';
-import { collection, doc, getDocs, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
+import type { ChatMessage, Friend, Invite, League, Move, OnlineGame, Profile, QuickChat, ThemeId, Ticket, VariantId, Wallet } from '@bao/engine';
+import { collection, doc, getDocs, limit, limitToLast, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { t } from '@/i18n';
 import { firebase } from './firebase';
@@ -75,6 +75,41 @@ export function watchGame(gameId: string, cb: (g: OnlineGame) => void, onError: 
   return onSnapshot(
     doc(firebase().db, 'games', gameId),
     (snap) => snap.exists() && cb(snap.data() as OnlineGame),
+    onError,
+  );
+}
+
+export const createLeague = call<{ name: string; variant: VariantId; fee: number; days: number }, { leagueId: string; code: string }>(
+  'createLeague',
+);
+export const joinLeague = call<{ code: string }, { leagueId: string }>('joinLeague');
+export const leaveLeague = call<{ leagueId: string }, { ok: true }>('leaveLeague');
+export const startLeague = call<{ leagueId: string }, { fixtures: number }>('startLeague');
+/** Challenge for a league match: `join` means the opponent is already waiting with `code`. */
+export const challengeFixture = call<{ leagueId: string; fixture: number }, { code: string; join: boolean }>('challengeFixture');
+
+export function watchLeague(id: string, cb: (l: League | null) => void, onError: (e: Error) => void) {
+  return onSnapshot(doc(firebase().db, 'leagues', id), (snap) => cb((snap.data() as League) ?? null), onError);
+}
+
+/** Leagues the player is in, newest first. */
+export function watchMyLeagues(uid: string, cb: (l: League[]) => void, onError: (e: Error) => void) {
+  return onSnapshot(
+    query(collection(firebase().db, 'leagues'), where('players', 'array-contains', uid), orderBy('createdAt', 'desc'), limit(20)),
+    (snap) => cb(snap.docs.map((d) => d.data() as League)),
+    onError,
+  );
+}
+
+export const sendChat = call<{ gameId: string; text?: string; quick?: QuickChat }, { ok: true }>('sendChat');
+
+export type ChatEntry = ChatMessage & { id: string };
+
+/** The latest chat messages of a game, oldest first. */
+export function watchChat(gameId: string, cb: (m: ChatEntry[]) => void, onError: (e: Error) => void) {
+  return onSnapshot(
+    query(collection(firebase().db, 'games', gameId, 'chat'), orderBy('at'), limitToLast(50)),
+    (snap) => cb(snap.docs.map((d) => ({ ...(d.data() as ChatMessage), id: d.id }))),
     onError,
   );
 }

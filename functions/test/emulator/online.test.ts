@@ -1,40 +1,12 @@
 /**
- * End-to-end test against the Firebase emulators (auth, firestore, functions).
+ * End-to-end tests against the Firebase emulators (auth, firestore, functions).
  * Run with: pnpm --dir functions test:emulator
  */
-import { deleteApp, FirebaseApp, initializeApp } from 'firebase/app';
-import { connectAuthEmulator, getAuth, signInAnonymously } from 'firebase/auth';
-import { collection, connectFirestoreEmulator, doc, getDoc, getDocs, getFirestore, limit, orderBy, query, setDoc } from 'firebase/firestore';
-import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
+import { collection, doc, getDoc, getDocs, limit, orderBy, query, setDoc } from 'firebase/firestore';
 import { readFileSync } from 'node:fs';
-import { afterAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { OnlineGame } from '../../src/logic';
-
-const apps: FirebaseApp[] = [];
-
-async function player(name: string) {
-  const app = initializeApp({ projectId: 'demo-bao', apiKey: 'demo-key' }, name);
-  apps.push(app);
-  const auth = getAuth(app);
-  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
-  const db = getFirestore(app);
-  connectFirestoreEmulator(db, '127.0.0.1', 8080);
-  const fns = getFunctions(app, 'europe-west1');
-  connectFunctionsEmulator(fns, '127.0.0.1', 5001);
-  const { user } = await signInAnonymously(auth);
-  const call = <T = any>(fn: string, data: unknown) => httpsCallable<unknown, T>(fns, fn)(data).then((r) => r.data);
-  return { uid: user.uid, db, call };
-}
-
-const errorCode = (p: Promise<unknown>) =>
-  p.then(
-    () => 'ok',
-    (e: { code?: string }) => e.code ?? String(e),
-  );
-
-afterAll(async () => {
-  await Promise.all(apps.map((a) => deleteApp(a)));
-});
+import { errorCode, player } from './helpers';
 
 describe('online play', () => {
   it('matches two players, enforces rules server-side and protects game data', async () => {
@@ -141,6 +113,9 @@ describe('online play', () => {
     const { gameId } = await ben.call<{ gameId: string }>('joinQueue', { variant: 'oware' });
     const g = (await getDoc(doc(ann.db, 'games', gameId))).data() as OnlineGame;
     const annSeat = g.players.indexOf(ann.uid);
+    // Both put their stake in when the game starts.
+    expect(g.stake).toBe(5);
+    expect((await getDoc(doc(ben.db, 'wallets', ben.uid))).data()?.coins).toBe(45);
     expect(g.names?.[annSeat]).toBe('Ann Juma');
     expect(g.ratings).toEqual([1200, 1200]);
 
@@ -151,7 +126,9 @@ describe('online play', () => {
     const annProfile = (await getDoc(doc(ben.db, 'profiles', ann.uid))).data();
     expect(annProfile?.ratings.oware).toBe(1216);
     expect(annProfile?.stats.oware).toEqual({ played: 1, won: 1, drawn: 0 });
-    expect((await getDoc(doc(ann.db, 'wallets', ann.uid))).data()?.coins).toBe(20);
+    // Winner takes all: 50 to start, 5 in, 10 back.
+    expect((await getDoc(doc(ann.db, 'wallets', ann.uid))).data()?.coins).toBe(55);
+    expect((await getDoc(doc(ben.db, 'wallets', ben.uid))).data()?.coins).toBe(45);
     expect(await errorCode(getDoc(doc(ben.db, 'wallets', ann.uid)))).toBe('permission-denied');
 
     // Leaderboard query works on the public profiles.
@@ -159,7 +136,7 @@ describe('online play', () => {
     expect(top.docs[0]?.id).toBe(ann.uid);
 
     // Daily bonus once; shop checks the balance.
-    expect(await ann.call('claimDailyBonus', {})).toEqual({ coins: 70 });
+    expect(await ann.call('claimDailyBonus', {})).toEqual({ coins: 105 });
     expect(await errorCode(ann.call('claimDailyBonus', {}))).toBe('functions/failed-precondition');
     expect(await errorCode(ann.call('buyTheme', { theme: 'savanna' }))).toBe('functions/failed-precondition');
     expect(await ann.call('equipTheme', { theme: 'classic' })).toEqual({ equipped: 'classic' });
@@ -179,7 +156,7 @@ describe('online play', () => {
 
   it('pays capped ad rewards and credits coin packs from RevenueCat exactly once', async () => {
     const dee = await player('dee');
-    expect(await dee.call('claimAdReward', {})).toEqual({ coins: 25, left: 4 });
+    expect(await dee.call('claimAdReward', {})).toEqual({ coins: 75, left: 4 });
 
     const secret = readFileSync(new URL('../../.secret.local', import.meta.url), 'utf8').match(/REVENUECAT_WEBHOOK_AUTH=(.*)/)![1]!.trim();
     const url = 'http://127.0.0.1:5001/demo-bao/europe-west1/revenuecatWebhook';
@@ -193,12 +170,12 @@ describe('online play', () => {
     const coins = async () => (await getDoc(doc(dee.db, 'wallets', dee.uid))).data()?.coins;
 
     expect(await post('wrong', buy)).toBe(401);
-    expect(await coins()).toBe(25);
+    expect(await coins()).toBe(75);
     expect(await post(secret, buy)).toBe(200);
     expect(await post(secret, buy)).toBe(200); // retried delivery
-    expect(await coins()).toBe(525);
+    expect(await coins()).toBe(575);
     expect(await post(secret, { ...buy, id: 'evt-2', type: 'CANCELLATION' })).toBe(200);
-    expect(await coins()).toBe(25);
+    expect(await coins()).toBe(75);
     expect(await post(secret, { nonsense: true })).toBe(400);
   });
 

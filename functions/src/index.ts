@@ -25,6 +25,10 @@ import {
 import {
   AD_REWARDS_PER_DAY,
   Friend,
+  League,
+  LEAGUE_OPEN_TTL_MS,
+  LeagueRef,
+  ONLINE_STAKE,
   Profile,
   VariantId,
   Wallet,
@@ -37,6 +41,7 @@ import {
   proUntilFromSubscriber,
   PurchaseEvent,
   settleExpiredPro,
+  takeStake,
   claimDaily,
   defaultProfile,
   defaultWallet,
@@ -45,6 +50,18 @@ import {
   settleGame,
   validateName,
 } from './progress';
+import { ChatMeta, prepareChat } from './chat';
+import {
+  cancelLeague,
+  finishLeague,
+  joinLeague as joinLeagueLogic,
+  leaveLeague as leaveLeagueLogic,
+  newLeague,
+  playableFixture,
+  recordLeagueResult,
+  startLeague as startLeagueLogic,
+  validateLeague,
+} from './league';
 import {
   addToken,
   challengeMessage,
@@ -80,6 +97,26 @@ async function guard<T>(fn: () => Promise<T>): Promise<T> {
 
 const profileRef = (uid: string) => db.collection('profiles').doc(uid);
 const walletRef = (uid: string) => db.collection('wallets').doc(uid);
+const leagueRef = (id: string) => db.collection('leagues').doc(id);
+
+/** Once a match has a result, it no longer needs its game or invite. */
+const clearFixture = (league: League, index: number): League => ({
+  ...league,
+  fixtures: league.fixtures.map((f, i) => (i === index ? { ...f, inviteCode: null } : f)),
+});
+
+/**
+ * Reads the wallets needed to pay a finished league's prizes (call during the read phase),
+ * and returns the function that writes them. `skip` are wallets the caller already writes.
+ */
+async function leaguePayoutReads(tx: Transaction, league: League, skip: string[] = []) {
+  const winners = Object.entries(league.prizes ?? {}).filter(([uid, coins]) => coins > 0 && !skip.includes(uid));
+  const wallets = await Promise.all(winners.map(([uid]) => readWallet(tx, uid)));
+  return () => winners.forEach(([uid, coins], i) => tx.set(walletRef(uid), { ...wallets[i]!, coins: wallets[i]!.coins + coins }));
+}
+
+/** Prize coins for a player from a league that just finished (0 otherwise). */
+const leaguePrize = (league: League | null, uid: string) => (league?.status === 'finished' ? (league.prizes?.[uid] ?? 0) : 0);
 
 /** Read a profile inside a transaction, falling back to a fresh default. */
 async function readProfile(tx: Transaction, uid: string): Promise<Profile> {
@@ -93,17 +130,42 @@ async function readWallet(tx: Transaction, uid: string): Promise<Wallet> {
 }
 
 /**
- * A new game with both players' names and ratings filled in.
- * Reads profiles, so call it before any writes in the transaction.
+ * A new game with both players' names and ratings filled in, and both players' stakes taken
+ * (`me` is the player asking, for the error message if someone can't pay). Reads profiles
+ * and wallets, so call it before any writes in the transaction; it then writes the wallets.
  */
-async function seatedGame(tx: Transaction, variant: VariantId, a: string, b: string, now: number, random?: () => number) {
+async function seatedGame(
+  tx: Transaction,
+  me: string,
+  variant: VariantId,
+  a: string,
+  b: string,
+  now: number,
+  random?: () => number,
+  league?: LeagueRef,
+) {
   const game = newGame(variant, a, b, now, random);
   const [p0, p1] = await Promise.all(game.players.map((uid) => readProfile(tx, uid)));
+  // League matches are paid for by the league's entry fee; other games take a stake each.
+  const stake = league ? 0 : ONLINE_STAKE;
+  if (stake) {
+    const wallets = await Promise.all(game.players.map((uid) => readWallet(tx, uid)));
+    const paid = game.players.map((uid, i) => takeStake(wallets[i]!, stake, uid === me));
+    game.players.forEach((uid, i) => tx.set(walletRef(uid), paid[i]!));
+  }
   return {
     ...game,
+    stake,
+    ...(league ? { league } : {}),
     names: [p0!.name, p1!.name] as [string, string],
     ratings: [ratingOf(p0!, variant), ratingOf(p1!, variant)] as [number, number],
   };
+}
+
+/** Refuse early (before queueing or inviting) when a player can't cover the stake. */
+async function requireStake(uid: string) {
+  const w = await db.runTransaction((tx) => readWallet(tx, uid));
+  takeStake(w, ONLINE_STAKE, true);
 }
 
 /**
@@ -120,18 +182,29 @@ async function updateGame(gameId: unknown, fn: (g: OnlineGame) => OnlineGame) {
     let next = fn(before);
     if (before.status === 'active' && next.status === 'finished') {
       // All reads must come before the first write.
+      const leagueSnap = next.league ? await tx.get(leagueRef(next.league.id)) : null;
       const [p0, p1, w0, w1] = await Promise.all([
         readProfile(tx, next.players[0]),
         readProfile(tx, next.players[1]),
         readWallet(tx, next.players[0]),
         readWallet(tx, next.players[1]),
       ]);
+      // A league match: record the result (seats match the fixture: `a` moves first). If it
+      // was the last match the league finishes, and its prizes are paid in this transaction.
+      const league =
+        next.league && leagueSnap?.exists
+          ? recordLeagueResult(leagueSnap.data() as League, next.league.fixture, next.winner)
+          : null;
+      const payPrizes = league?.status === 'finished' ? await leaguePayoutReads(tx, league, next.players) : null;
+      // Reads done: writes from here on.
+      if (league && next.league) tx.set(leagueRef(league.id), clearFixture(league, next.league.fixture));
+      payPrizes?.();
       const settled = settleGame(next, [p0, p1]);
       next = { ...next, ratingDelta: settled.ratingDelta };
       tx.set(profileRef(next.players[0]), settled.profiles[0]);
       tx.set(profileRef(next.players[1]), settled.profiles[1]);
-      tx.set(walletRef(next.players[0]), { ...w0, coins: w0.coins + settled.coins[0] });
-      tx.set(walletRef(next.players[1]), { ...w1, coins: w1.coins + settled.coins[1] });
+      tx.set(walletRef(next.players[0]), { ...w0, coins: w0.coins + settled.coins[0] + leaguePrize(league, next.players[0]) });
+      tx.set(walletRef(next.players[1]), { ...w1, coins: w1.coins + settled.coins[1] + leaguePrize(league, next.players[1]) });
     }
     tx.set(ref, next);
     return { before, next };
@@ -191,18 +264,24 @@ export const joinQueue = onCall({ region: REGION }, (req) =>
     const variant = (req.data ?? {}).variant;
     if (!isVariant(variant)) throw new HttpsError('invalid-argument', 'Unknown variant');
     const queueRef = db.collection('queues').doc(variant);
+    await requireStake(uid);
 
     return db.runTransaction(async (tx) => {
       const now = Date.now();
       const snap = await tx.get(queueRef);
-      const outcome = pairOrWait(snap.exists ? (snap.data() as QueueTicket) : null, uid, now);
+      let outcome = pairOrWait(snap.exists ? (snap.data() as QueueTicket) : null, uid, now);
+      if (outcome.kind === 'match' && (await readWallet(tx, outcome.opponent)).coins < ONLINE_STAKE) {
+        // The waiting player spent their coins meanwhile: they leave the queue, we wait instead.
+        tx.delete(db.collection('tickets').doc(outcome.opponent));
+        outcome = pairOrWait(null, uid, now);
+      }
       if (outcome.kind === 'wait') {
         tx.set(queueRef, outcome.ticket);
         tx.set(db.collection('tickets').doc(uid), { variant, gameId: null, since: now });
         return { waiting: true as const, since: now };
       }
       const gameRef = db.collection('games').doc();
-      const game = await seatedGame(tx, variant, outcome.opponent, uid, now);
+      const game = await seatedGame(tx, uid, variant, outcome.opponent, uid, now);
       tx.set(gameRef, game);
       tx.delete(queueRef);
       tx.set(db.collection('tickets').doc(outcome.opponent), { variant, gameId: gameRef.id, since: now });
@@ -233,6 +312,7 @@ export const createInvite = onCall({ region: REGION }, (req) =>
     const uid = uidOf(req);
     const variant = (req.data ?? {}).variant;
     if (!isVariant(variant)) throw new HttpsError('invalid-argument', 'Unknown variant');
+    await requireStake(uid);
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = makeInviteCode();
       const ref = db.collection('invites').doc(code);
@@ -260,8 +340,22 @@ export const joinInvite = onCall({ region: REGION }, (req) =>
       const now = Date.now();
       const snap = await tx.get(ref);
       const invite = checkJoin(snap.exists ? (snap.data() as Invite) : null, uid, now);
+      if (invite.guest && invite.guest !== uid) throw new GameError('permission-denied', 'This league match is for someone else');
       const gameRef = db.collection('games').doc();
-      tx.set(gameRef, await seatedGame(tx, invite.variant, invite.host, uid, now));
+      if (invite.league) {
+        // A league match: the fixture's `a` moves first; no stake (the entry fee paid for it).
+        const lsnap = await tx.get(leagueRef(invite.league.id));
+        const league = lsnap.data() as League | undefined;
+        const f = playableFixture(league, uid, invite.league.fixture, now);
+        // random 0 seats `a` first, so game seats line up with the fixture.
+        tx.set(gameRef, await seatedGame(tx, uid, invite.variant, f.a, f.b, now, () => 0, invite.league));
+        tx.set(leagueRef(league!.id), {
+          ...league!,
+          fixtures: league!.fixtures.map((x, i) => (i === invite.league!.fixture ? { ...x, gameId: gameRef.id, inviteCode: null } : x)),
+        });
+      } else {
+        tx.set(gameRef, await seatedGame(tx, uid, invite.variant, invite.host, uid, now));
+      }
       tx.update(ref, { gameId: gameRef.id });
       return { gameId: gameRef.id, invite };
     });
@@ -301,7 +395,15 @@ export const requestRematch = onCall({ region: REGION }, (req) =>
       }
       const nextRef = db.collection('games').doc();
       // Swap seats: the previous North moves first.
-      const fresh = await seatedGame(tx, outcome.next.variant, outcome.next.players[0], outcome.next.players[1], Date.now(), () => 0);
+      const fresh = await seatedGame(
+        tx,
+        uid,
+        outcome.next.variant,
+        outcome.next.players[0],
+        outcome.next.players[1],
+        Date.now(),
+        () => 0,
+      );
       tx.set(nextRef, fresh);
       tx.set(ref, { ...outcome.game, rematchGameId: nextRef.id });
       return { started: true as const, gameId: nextRef.id, next: fresh };
@@ -339,6 +441,7 @@ export const sweepTimeouts = onSchedule({ schedule: 'every 1 minutes', region: R
     .where('turnDeadline', '<', now)
     .limit(200)
     .get();
+  await sweepLeagues(now).catch((e) => console.warn('league sweep failed', e));
   await Promise.all(
     overdue.docs.map((d) =>
       updateGame(d.id, (g) => (g.status === 'active' && g.turnDeadline < Date.now() ? claimTimeoutLogic(g, Date.now()) : g)).catch(
@@ -395,6 +498,194 @@ export const equipTheme = onCall({ region: REGION }, (req) =>
   }),
 );
 
+// ——— Leagues ———
+
+/** Pays a league entry fee (throws if the player is short). */
+function payFee(wallet: Wallet, fee: number): Wallet {
+  if (wallet.coins < fee) throw new GameError('failed-precondition', `You need ${fee} coins to enter this league`);
+  return { ...wallet, coins: wallet.coins - fee };
+}
+
+/** Refund coins to players (read the wallets before any write in the transaction). */
+async function refundReads(tx: Transaction, refunds: Record<string, number>) {
+  const entries = Object.entries(refunds).filter(([, c]) => c > 0);
+  const wallets = await Promise.all(entries.map(([uid]) => readWallet(tx, uid)));
+  return () => entries.forEach(([uid, c], i) => tx.set(walletRef(uid), { ...wallets[i]!, coins: wallets[i]!.coins + c }));
+}
+
+/** Start a league among friends; the host pays the entry fee and gets a code to share. */
+export const createLeague = onCall({ region: REGION }, (req) =>
+  guard(async () => {
+    const uid = uidOf(req);
+    const input = validateLeague((req.data ?? {}) as Record<string, unknown>);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const code = makeInviteCode();
+      const taken = await db.collection('leagues').where('code', '==', code).where('status', 'in', ['open', 'running']).limit(1).get();
+      if (!taken.empty) continue;
+      const ref = db.collection('leagues').doc();
+      await db.runTransaction(async (tx) => {
+        const [me, wallet] = await Promise.all([readProfile(tx, uid), readWallet(tx, uid)]);
+        tx.set(walletRef(uid), payFee(wallet, input.fee));
+        tx.set(ref, newLeague(ref.id, code, uid, me.name, input, Date.now()));
+      });
+      return { leagueId: ref.id, code };
+    }
+    throw new HttpsError('resource-exhausted', 'Could not create a league, please try again');
+  }),
+);
+
+/** Join a friend's league by its code, paying the entry fee. */
+export const joinLeague = onCall({ region: REGION }, (req) =>
+  guard(async () => {
+    const uid = uidOf(req);
+    const code = normalizeCode((req.data ?? {}).code);
+    const found = await db.collection('leagues').where('code', '==', code).where('status', '==', 'open').limit(1).get();
+    if (found.empty) throw new GameError('not-found', 'No open league with that code');
+    const ref = found.docs[0]!.ref;
+    await db.runTransaction(async (tx) => {
+      const [snap, me, wallet] = await Promise.all([tx.get(ref), readProfile(tx, uid), readWallet(tx, uid)]);
+      const league = joinLeagueLogic(snap.data() as League | undefined, uid, me.name);
+      tx.set(walletRef(uid), payFee(wallet, league.fee));
+      tx.set(ref, league);
+    });
+    return { leagueId: ref.id };
+  }),
+);
+
+/** Leave a league before it starts (fee refunded); the host leaving calls it off for all. */
+export const leaveLeague = onCall({ region: REGION }, (req) =>
+  guard(async () => {
+    const uid = uidOf(req);
+    const id = (req.data ?? {}).leagueId;
+    if (typeof id !== 'string' || !id) throw new HttpsError('invalid-argument', 'leagueId is required');
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(leagueRef(id));
+      const out = leaveLeagueLogic(snap.data() as League | undefined, uid);
+      const refund = await refundReads(tx, out.refunds);
+      tx.set(leagueRef(id), out.league);
+      refund();
+    });
+    return { ok: true };
+  }),
+);
+
+/** The host starts the league once enough friends have joined. */
+export const startLeague = onCall({ region: REGION }, (req) =>
+  guard(async () => {
+    const uid = uidOf(req);
+    const id = (req.data ?? {}).leagueId;
+    if (typeof id !== 'string' || !id) throw new HttpsError('invalid-argument', 'leagueId is required');
+    const league = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(leagueRef(id));
+      const next = startLeagueLogic(snap.data() as League | undefined, uid, Date.now());
+      tx.set(leagueRef(id), next);
+      return next;
+    });
+    return { fixtures: league.fixtures.length };
+  }),
+);
+
+/**
+ * Challenge your opponent for a league match: makes an invite only they can accept and
+ * notifies them. If they already challenged you, you get their code to join instead.
+ */
+export const challengeFixture = onCall({ region: REGION }, (req) =>
+  guard(async () => {
+    const uid = uidOf(req);
+    const { leagueId, fixture } = (req.data ?? {}) as Record<string, unknown>;
+    if (typeof leagueId !== 'string' || !leagueId) throw new HttpsError('invalid-argument', 'leagueId is required');
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const code = makeInviteCode();
+      const inviteRef = db.collection('invites').doc(code);
+      const out = await db.runTransaction(async (tx) => {
+        const now = Date.now();
+        const [lsnap, isnap] = await Promise.all([tx.get(leagueRef(leagueId)), tx.get(inviteRef)]);
+        const league = lsnap.data() as League | undefined;
+        const f = playableFixture(league, uid, fixture, now);
+        const index = fixture as number;
+        if (f.inviteCode) {
+          const existing = await tx.get(db.collection('invites').doc(f.inviteCode));
+          const inv = existing.data() as Invite | undefined;
+          if (inv && !inv.gameId && now <= inv.expiresAt) {
+            return inv.host === uid ? { code: inv.code, join: false, notify: null } : { code: inv.code, join: true, notify: null };
+          }
+        }
+        if (!inviteCodeFree(isnap.exists ? (isnap.data() as Invite) : null, now)) return null;
+        const opponent = f.a === uid ? f.b : f.a;
+        tx.set(inviteRef, { ...newInvite(code, league!.variant, uid, now), guest: opponent, league: { id: leagueId, fixture: index } });
+        tx.set(leagueRef(leagueId), {
+          ...league!,
+          fixtures: league!.fixtures.map((x, i) => (i === index ? { ...x, inviteCode: code } : x)),
+        });
+        return { code, join: false, notify: { opponent, name: league!.names[uid] ?? 'A friend', variant: league!.variant } };
+      });
+      if (!out) continue;
+      if (out.notify) {
+        await sendPush(challengeMessage(await tokensOf(out.notify.opponent), out.code, out.notify.name, out.notify.variant));
+      }
+      return { code: out.code, join: out.join };
+    }
+    throw new HttpsError('resource-exhausted', 'Could not start the match, please try again');
+  }),
+);
+
+/** Finishes leagues past their deadline and calls off open leagues nobody started. */
+async function sweepLeagues(now: number) {
+  const [overdue, stale] = await Promise.all([
+    db.collection('leagues').where('status', '==', 'running').where('endsAt', '<', now).limit(50).get(),
+    db.collection('leagues').where('status', '==', 'open').where('createdAt', '<', now - LEAGUE_OPEN_TTL_MS).limit(50).get(),
+  ]);
+  await Promise.all([
+    ...overdue.docs.map((d) =>
+      db
+        .runTransaction(async (tx) => {
+          const snap = await tx.get(d.ref);
+          const league = snap.data() as League;
+          if (league.status !== 'running' || (league.endsAt ?? Infinity) >= Date.now()) return;
+          const done = finishLeague(league);
+          const pay = await leaguePayoutReads(tx, done);
+          tx.set(d.ref, done);
+          pay();
+        })
+        .catch((e) => console.warn('league finish failed', d.id, e)),
+    ),
+    ...stale.docs.map((d) =>
+      db
+        .runTransaction(async (tx) => {
+          const snap = await tx.get(d.ref);
+          const league = snap.data() as League;
+          if (league.status !== 'open') return;
+          const out = cancelLeague(league);
+          const refund = await refundReads(tx, out.refunds);
+          tx.set(d.ref, out.league);
+          refund();
+        })
+        .catch((e) => console.warn('league cancel failed', d.id, e)),
+    ),
+  ]);
+}
+
+/**
+ * Send a chat message (free text or a ready-made phrase) to the other player in a game.
+ * Messages land in games/{gameId}/chat, which only the two players can read.
+ */
+export const sendChat = onCall({ region: REGION }, (req) =>
+  guard(async () => {
+    const uid = uidOf(req);
+    const { gameId, text, quick } = req.data ?? {};
+    if (typeof gameId !== 'string' || !gameId) throw new HttpsError('invalid-argument', 'gameId is required');
+    const gameRef = db.collection('games').doc(gameId);
+    const metaRef = gameRef.collection('chatMeta').doc(uid);
+    await db.runTransaction(async (tx) => {
+      const [g, m] = await Promise.all([tx.get(gameRef), tx.get(metaRef)]);
+      const r = prepareChat(g.data() as OnlineGame | undefined, uid, { text, quick }, m.data() as ChatMeta | undefined, Date.now());
+      tx.set(gameRef.collection('chat').doc(), r.message);
+      tx.set(metaRef, r.meta);
+    });
+    return { ok: true };
+  }),
+);
+
 const friendRef = (uid: string, friend: string) => db.collection('friends').doc(uid).collection('list').doc(friend);
 
 /** Add the opponent from a game you played to your friends. */
@@ -432,6 +723,7 @@ export const challengeFriend = onCall({ region: REGION }, (req) =>
     if (typeof other !== 'string' || !other) throw new HttpsError('invalid-argument', 'uid is required');
     if (!isVariant(variant)) throw new HttpsError('invalid-argument', 'Unknown variant');
     if (!(await friendRef(uid, other).get()).exists) throw new HttpsError('permission-denied', 'Add them as a friend first');
+    await requireStake(uid);
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = makeInviteCode();
       const ref = db.collection('invites').doc(code);
@@ -523,7 +815,8 @@ export const refreshPro = onCall({ region: REGION, secrets: [revenuecatSecretKey
   guard(async () => {
     const uid = uidOf(req);
     const key = revenuecatSecretKey.value();
-    if (!key) throw new HttpsError('failed-precondition', 'Bao Pro isn’t set up on the server yet');
+    // RevenueCat secret keys start with sk_; anything else (e.g. a deploy placeholder) means not set up.
+    if (!key?.startsWith('sk_')) throw new HttpsError('failed-precondition', 'Bao Pro isn’t set up on the server yet');
     const res = await fetch(`https://api.revenuecat.com/v1/subscribers/${encodeURIComponent(uid)}`, {
       headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
     });

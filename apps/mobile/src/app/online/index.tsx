@@ -2,6 +2,7 @@ import type { Ticket, VariantId } from '@bao/engine';
 import { router, Stack } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StakeNote, useStake } from '@/components/Stake';
 import { VARIANTS } from '@/game/variants';
 import { useT } from '@/i18n';
 import { track } from '@/monitoring/analytics';
@@ -19,6 +20,7 @@ export default function OnlineLobby() {
   const [searching, setSearching] = useState(false);
   const [waited, setWaited] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const { short } = useStake();
   const queued = useRef<VariantId | null>(null);
   // Only follow tickets written for this search, not leftovers from an old match.
   const waitingSince = useRef<number | null>(null);
@@ -121,6 +123,7 @@ export default function OnlineLobby() {
         })}
       </View>
 
+      {!searching && <StakeNote />}
       {searching ? (
         <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>
           <ActivityIndicator color={t.accent} />
@@ -135,7 +138,13 @@ export default function OnlineLobby() {
           </Pressable>
         </View>
       ) : (
-        <Pressable accessibilityRole="button" onPress={find} style={[styles.primary, { backgroundColor: t.accent }]}>
+        <Pressable
+          accessibilityRole="button"
+          disabled={short}
+          accessibilityState={{ disabled: short }}
+          onPress={find}
+          style={[styles.primary, { backgroundColor: t.accent, opacity: short ? 0.45 : 1 }]}
+        >
           <Text style={styles.primaryText}>{tr('lobby.find')}</Text>
         </Pressable>
       )}

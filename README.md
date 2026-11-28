@@ -44,6 +44,33 @@ On a physical phone set `EXPO_PUBLIC_EMULATOR_HOST` to your computer's LAN IP
 
 Emulator integration tests: `pnpm --dir functions test:emulator`.
 
+### Shared test server (shopcare.store)
+
+Until the Firebase project is on the Blaze plan, this machine runs the backend with the
+emulators, published through shopcare's nginx and the WireGuard ingress:
+
+| Host | Service |
+|---|---|
+| `auth--bao.shopcare.store` | Auth emulator |
+| `fs--bao.shopcare.store` | Firestore emulator |
+| `fn--bao.shopcare.store` | Functions emulator |
+| `app--bao.shopcare.store` | Web app |
+
+```sh
+scripts/remote-emulators.sh start     # emulators on 172.17.0.1 (data saved in .emulator-data/)
+scripts/remote-emulators.sh web       # build + serve the web app for app--bao.shopcare.store
+scripts/remote-emulators.sh proxy     # Bao's own nginx on 80/443 (infra/remote-emulators/docker-compose.yml)
+```
+
+The proxy uses the same ports as shopcare's nginx, so run one or the other. Alternatively,
+`scripts/remote-emulators.sh install` adds `bao.conf` to shopcare's nginx so both share :443.
+Ports and the certificate folder can be changed with `BAO_HTTP_PORT`, `BAO_HTTPS_PORT` and
+`BAO_CERT_DIR`.
+Apps built with `EXPO_PUBLIC_EMULATOR_HTTPS_DOMAIN=shopcare.store` use it (see `apps/mobile/.env.example`).
+The proxy blocks the emulators' admin back doors, but emulators don't verify sign-in tokens:
+fine for testing with friends, not for real players. Push notifications and the timeout
+sweeper don't run in emulators (players' apps still claim timeouts).
+
 ### Push notifications
 
 "Your turn" notifications go through Expo's push service. They need an EAS

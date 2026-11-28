@@ -1,4 +1,4 @@
-import type { GameEvent, GameState } from '@bao/engine';
+import { PLAYBACK, type GameEvent, type GameState, type Player } from '@bao/engine';
 
 /** One visual step of a move: what the board shows at that moment. */
 export interface Frame {
@@ -8,17 +8,19 @@ export interface Frame {
   hand: number;
   /** Pit the hand is over, for highlighting. */
   active: number | null;
+  /** Store the hand is over (sowing into or taking from it). */
+  store: Player | null;
+  /** Who is making the move being shown (their hand does the sowing). */
+  mover: Player;
   /** How long to show this frame, in ms. */
   ms: number;
   /** Pit seeds were just captured from, for a flash. */
   captured: number | null;
 }
 
-const PICK_MS = 260;
-const SOW_MS = 120;
-const CAPTURE_MS = 380;
-/** Long Bao relay chains are sped up so a move never takes more than this. */
-const MAX_TOTAL_MS = 7000;
+// Shared with the server, which adds a move's playback time to the next player's clock.
+const { PICK_MS, SOW_MS, CAPTURE_MS, MAX_TOTAL_MS } = PLAYBACK;
+export { MAX_TOTAL_MS };
 
 /**
  * Replays engine events on top of the state *before* the move, producing
@@ -30,8 +32,8 @@ export function framesFromEvents(before: GameState, events: GameEvent[], after: 
   const stores: [number, number] = [before.stores[0], before.stores[1]];
   let hand = 0;
   const frames: Frame[] = [];
-  const push = (active: number | null, ms: number, captured: number | null = null) =>
-    frames.push({ pits: pits.slice(), stores: [stores[0], stores[1]], hand, active, ms, captured });
+  const push = (active: number | null, ms: number, captured: number | null = null, store: Player | null = null) =>
+    frames.push({ pits: pits.slice(), stores: [stores[0], stores[1]], hand, active, store, mover: before.toMove, ms, captured });
 
   for (const e of events) {
     switch (e.type) {
@@ -43,7 +45,7 @@ export function framesFromEvents(before: GameState, events: GameEvent[], after: 
       case 'pickStore':
         stores[e.player] -= e.count;
         hand += e.count;
-        push(null, PICK_MS);
+        push(null, PICK_MS, null, e.player);
         break;
       case 'sow':
         pits[e.pit]!++;
@@ -53,7 +55,7 @@ export function framesFromEvents(before: GameState, events: GameEvent[], after: 
       case 'sowStore':
         stores[e.player]++;
         hand = Math.max(0, hand - 1);
-        push(null, SOW_MS);
+        push(null, SOW_MS, null, e.player);
         break;
       case 'capture':
         pits[e.from]! -= e.count;
@@ -81,6 +83,9 @@ export function framesFromEvents(before: GameState, events: GameEvent[], after: 
     stores: [after.stores[0], after.stores[1]],
     hand: 0,
     active: null,
+    store: null,
+    // Still the mover's: their hand fades out over the last pit.
+    mover: before.toMove,
     ms: 0,
     captured: null,
   });

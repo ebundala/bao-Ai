@@ -10,8 +10,8 @@ import {
   OnlineGame,
   Player,
   Profile,
-  REWARD,
   START_RATING,
+  STARTER_COINS,
   THEMES,
   VariantId,
   Wallet,
@@ -34,7 +34,7 @@ export function defaultProfile(uid: string, now: number): Profile {
 }
 
 export function defaultWallet(): Wallet {
-  return { coins: 0, owned: ['classic'], equipped: 'classic', lastDaily: 0 };
+  return { coins: STARTER_COINS, owned: ['classic'], equipped: 'classic', lastDaily: 0 };
 }
 
 export interface ResultUpdate {
@@ -66,7 +66,9 @@ export function settleGame(game: OnlineGame, profiles: [Profile, Profile]): Resu
       },
     };
   };
-  const coin = (p: Player) => (score(p) === 1 ? REWARD.win : score(p) === 0.5 ? REWARD.draw : REWARD.loss);
+  // Winner takes the pot (both stakes); a draw hands each stake back.
+  const stake = game.stake ?? 0;
+  const coin = (p: Player) => (score(p) === 1 ? 2 * stake : score(p) === 0.5 ? stake : 0);
   return { profiles: [update(0), update(1)], coins: [coin(0), coin(1)], ratingDelta };
 }
 
@@ -80,6 +82,17 @@ export function validateName(raw: unknown): string {
 }
 
 const utcDay = (ms: number) => Math.floor(ms / 86_400_000);
+
+/** Takes a player's stake for an online game; `mine` says whose wallet it is, for the message. */
+export function takeStake(wallet: Wallet, stake: number, mine: boolean): Wallet {
+  if (wallet.coins < stake) {
+    throw new GameError(
+      'failed-precondition',
+      mine ? `You need ${stake} coins to play online` : `Your opponent doesn’t have the ${stake} coins to play`,
+    );
+  }
+  return { ...wallet, coins: wallet.coins - stake };
+}
 
 export function claimDaily(wallet: Wallet, now: number): Wallet {
   if (utcDay(wallet.lastDaily) === utcDay(now)) throw new GameError('failed-precondition', 'Come back tomorrow for more coins');

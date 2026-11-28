@@ -51,9 +51,15 @@ export const variantInfo = (id: VariantId) => VARIANTS.find((v) => v.id === id)!
 export const variantOrigin = (id: VariantId) => t(`variant.${id}.origin` as StringKey);
 export const variantBlurb = (id: VariantId) => t(`variant.${id}.blurb` as StringKey);
 
-/** Short label for a Bao move option, e.g. "Sow →" or "Capture, safari". */
-export function moveLabel(move: Move, state: GameState, flip = false): string {
+/**
+ * A Bao move option split for display: the direction as an arrow (drawn large on the
+ * button), and the words, e.g. { arrow: '→', text: 'Sow' } or { arrow: '◀', text: 'Capture,
+ * sow from the left' }. `flip` says the board is drawn turned 180°, so arrows match what the
+ * player sees.
+ */
+export function moveParts(move: Move, state: GameState, flip = false): { arrow: string | null; text: string } {
   const parts: string[] = [];
+  let arrow: string | null = null;
   const me = state.toMove;
   const namua = state.variant === 'bao-kiswahili' && state.stores[me] > 0;
   if (move.dir) {
@@ -64,16 +70,24 @@ export function moveLabel(move: Move, state: GameState, flip = false): string {
     const dx = sign * (pitX(next) - pitX(move.pit));
     const dy = sign * (pitY(next) - pitY(move.pit));
     // Higher y is drawn nearer the top of the screen.
-    const arrow = dx > 0 ? '→' : dx < 0 ? '←' : dy > 0 ? '↑' : '↓';
+    arrow = dx > 0 ? '→' : dx < 0 ? '←' : dy > 0 ? '↑' : '↓';
     const tax = namua && move.pit === nyumbaPit(me) && nyumbaWorks(state, me);
-    parts.push(t(tax ? 'move.tax' : 'move.sow', { arrow }));
+    parts.push(t(tax ? 'move.tax' : 'move.sow', { arrow: '' }).trim());
   } else {
     parts.push(t('move.capture'));
   }
   if (move.kichwa) {
     const left = (move.kichwa === 'L') !== flip;
     parts.push(t(left ? 'move.fromLeft' : 'move.fromRight'));
+    // A capture is sown from one end of the front row: point at that end.
+    arrow ??= left ? '◀' : '▶';
   }
   if (move.safari) parts.push(t('move.safari'));
-  return parts.join(', ');
+  return { arrow, text: parts.join(', ') };
+}
+
+/** The whole option as one line, e.g. "Sow →" (for screen readers). */
+export function moveLabel(move: Move, state: GameState, flip = false): string {
+  const { arrow, text } = moveParts(move, state, flip);
+  return arrow && move.dir ? `${text} ${arrow}` : text;
 }

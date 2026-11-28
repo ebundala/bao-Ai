@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getVariant, VariantId } from '@bao/engine';
-import { framesFromEvents } from '../src/game/playback';
+import { framesFromEvents, MAX_TOTAL_MS } from '../src/game/playback';
 
 function rng(seed: number) {
   return () => {
@@ -28,7 +28,7 @@ describe.each(['kalah', 'oware', 'bao-kujifunza', 'bao-kiswahili'] as VariantId[
       const penultimate = frames.at(-2)!;
       expect(penultimate.pits).toEqual(state.pits);
       expect(penultimate.stores).toEqual(state.stores);
-      expect(frames.reduce((t, f) => t + f.ms, 0)).toBeLessThanOrEqual(7000 + frames.length * 16);
+      expect(frames.reduce((t, f) => t + f.ms, 0)).toBeLessThanOrEqual(MAX_TOTAL_MS + frames.length * 16);
       s = state;
     }
   });

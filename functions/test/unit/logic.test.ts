@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { playbackMs } from '@bao/engine';
 import {
   applySubmittedMove,
   checkJoin,
@@ -53,7 +54,9 @@ describe('applySubmittedMove', () => {
     expect(g.state.toMove).toBe(1);
     expect(g.lastMove).toEqual({ pit: 0 });
     expect(g.lastEvents.length).toBeGreaterThan(0);
-    expect(g.turnDeadline).toBe(T0 + 1000 + TURN_MS);
+    // The next player's clock starts once they've watched the move play out.
+    expect(g.turnDeadline).toBe(T0 + 1000 + playbackMs(g.lastEvents) + TURN_MS);
+    expect(playbackMs(g.lastEvents)).toBeGreaterThan(0);
   });
 
   it('rejects outsiders, wrong turn, stale seq, illegal moves and late moves', () => {

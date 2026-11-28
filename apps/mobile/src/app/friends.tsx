@@ -10,6 +10,7 @@ import { ensureSignedIn } from '@/online/firebase';
 import { registerForPush } from '@/online/push';
 import { shareInvite } from '@/online/share';
 import { useTheme } from '@/theme';
+import { StakeNote } from '@/components/Stake';
 
 export default function FriendsScreen() {
   const t = useTheme();
@@ -81,6 +82,7 @@ export default function FriendsScreen() {
   return (
     <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
       <Stack.Screen options={{ title: tr('friends.title') }} />
+      <StakeNote />
 
       <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>
         <Text style={[styles.heading, { color: t.text }]}>{tr('friends.invite')}</Text>
