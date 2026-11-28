@@ -1,37 +1,13 @@
-import { baoBoard, getVariant, VariantId } from '@bao/engine';
+import type { VariantId } from '@bao/engine';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useMemo } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Board } from '@/components/Board';
-import { restFrame } from '@/game/useAnimator';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { BoardPreview } from '@/components/BoardPreview';
+import { pitSizeFor } from '@/game/boardLayout';
 import { VARIANTS, variantInfo } from '@/game/variants';
 import { GUIDE_TOPICS, GuideTopic, guideFor } from '@/guide';
 import { useI18n } from '@/i18n';
-import { useTheme } from '@/theme';
-
-const NO_PITS = new Set<number>();
-const noop = () => {};
-
-/** Starting position of a game, drawn with the real board component (not interactive). */
-function StartingBoard({ id }: { id: VariantId }) {
-  const variant = getVariant(id);
-  const frame = useMemo(() => restFrame(variant.initialState()), [variant]);
-  const squares = useMemo(
-    () => (id === 'bao-kiswahili' ? new Set([baoBoard.nyumbaPit(0), baoBoard.nyumbaPit(1)]) : NO_PITS),
-    [id],
-  );
-  return (
-    <Board
-      info={variantInfo(id)}
-      variant={variant}
-      frame={frame}
-      legalPits={NO_PITS}
-      selectedPit={null}
-      squarePits={squares}
-      onPitPress={noop}
-    />
-  );
-}
+import { fonts, useTheme } from '@/theme';
+import { Body, Btn, Heading, Panel, Screen } from '@/ui';
 
 export default function GuidePage() {
   const t = useTheme();
@@ -40,6 +16,9 @@ export default function GuidePage() {
   const topic = (GUIDE_TOPICS.includes(params.topic as GuideTopic) ? params.topic : 'basics') as GuideTopic;
   const page = guideFor(lang)[topic];
   const isGame = VARIANTS.some((v) => v.id === topic);
+  const { width } = useWindowDimensions();
+  // Fits inside the panel: page padding (2 × 16) and the panel's own padding and border (2 × 18).
+  const pit = isGame ? pitSizeFor(variantInfo(topic as VariantId), Math.min(width, 760) - 68) : 0;
   // The board as at a real table: the reader's side at the bottom, sized to the page width.
   const caption =
     topic === 'bao-kiswahili'
@@ -47,57 +26,57 @@ export default function GuidePage() {
       : tr('guide.yourSide');
 
   return (
-    <ScrollView contentContainerStyle={styles.page}>
+    <Screen sky="dusk" contentStyle={{ maxWidth: 760 }}>
       <Stack.Screen options={{ title: page.title }} />
-      <Text style={[styles.summary, { color: t.muted }]}>{page.summary}</Text>
+      <Body style={styles.summary}>{page.summary}</Body>
 
       {isGame && (
-        <View style={styles.diagram} accessible accessibilityLabel={tr('guide.start')}>
-          <Text style={[styles.heading, { color: t.text }]}>{tr('guide.start')}</Text>
-          <StartingBoard id={topic as VariantId} />
-          <Text style={[styles.caption, { color: t.muted }]}>
-            {caption}
-          </Text>
-        </View>
+        <Panel border={t.accent} style={styles.diagram}>
+          <View accessible accessibilityLabel={tr('guide.start')} style={{ alignSelf: 'stretch', gap: 10, alignItems: 'center' }}>
+            <Heading style={{ alignSelf: 'flex-start' }}>{tr('guide.start')}</Heading>
+            <BoardPreview id={topic as VariantId} size={pit} />
+            <Body muted style={{ textAlign: 'center', marginTop: 6 }}>{caption}</Body>
+          </View>
+        </Panel>
       )}
 
-      {page.sections.map((section) => (
-        <View key={section.heading} style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>
-          <Text style={[styles.heading, { color: t.text }]} accessibilityRole="header">
-            {section.heading}
-          </Text>
+      {page.sections.map((section, n) => (
+        <Panel key={section.heading}>
+          <View style={styles.sectionHead}>
+            <View style={styles.num}>
+              <Text style={styles.numText}>{n + 1}</Text>
+            </View>
+            <Heading style={{ flex: 1 }}>{section.heading}</Heading>
+          </View>
           {section.points.map((point, i) => (
             <View key={i} style={styles.point}>
-              <Text style={[styles.bullet, { color: t.accent }]}>•</Text>
-              <Text style={[styles.pointText, { color: t.text }]}>{point}</Text>
+              <View style={styles.seed} />
+              <Text style={[styles.pointText, { color: '#F0E6FF' }]}>{point}</Text>
             </View>
           ))}
-        </View>
+        </Panel>
       ))}
 
       {isGame && (
-        <Pressable
-          accessibilityRole="button"
+        <Btn
+          tone="gold"
+          size="lg"
+          icon="play"
+          label={tr('guide.play')}
           onPress={() => router.push({ pathname: '/game/[variant]', params: { variant: topic, opponent: 'easy' } })}
-          style={({ pressed }) => [styles.play, { backgroundColor: t.accent, opacity: pressed ? 0.8 : 1 }]}
-        >
-          <Text style={styles.playText}>{tr('guide.play')}</Text>
-        </Pressable>
+        />
       )}
-    </ScrollView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { padding: 16, gap: 14, maxWidth: 760, width: '100%', alignSelf: 'center' },
-  summary: { fontSize: 16 },
-  diagram: { gap: 8, alignItems: 'center' },
-  caption: { fontSize: 13, textAlign: 'center' },
-  card: { borderWidth: 2, borderRadius: 16, padding: 16, gap: 8 },
-  heading: { fontSize: 18, fontWeight: '800' },
-  point: { flexDirection: 'row', gap: 8 },
-  bullet: { fontSize: 16, lineHeight: 23, fontWeight: '900' },
-  pointText: { flex: 1, fontSize: 16, lineHeight: 23 },
-  play: { borderRadius: 999, paddingVertical: 14, alignItems: 'center', minHeight: 48 },
-  playText: { color: '#fff', fontWeight: '800', fontSize: 16 },
+  summary: { fontSize: 16, color: '#E6D9FF' },
+  diagram: { alignItems: 'center' },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  num: { width: 32, height: 32, borderRadius: 10, backgroundColor: '#8B5A2B', alignItems: 'center', justifyContent: 'center' },
+  numText: { fontFamily: fonts.display, fontSize: 16, color: '#FFF4E0' },
+  point: { flexDirection: 'row', gap: 10 },
+  seed: { width: 10, height: 10, borderRadius: 5, marginTop: 7, backgroundColor: '#EBD9A8', borderBottomWidth: 2, borderColor: '#8E713E' },
+  pointText: { flex: 1, fontSize: 15, lineHeight: 22, fontFamily: fonts.bold },
 });

@@ -1,7 +1,8 @@
 import { THEMES, ThemeId } from '@bao/engine';
 import { Stack } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { StyleSheet, Text, View } from 'react-native';
 import { Pit } from '@/components/Pit';
 import { BOARD_COLORS } from '@/game/themes';
 import { useT } from '@/i18n';
@@ -10,22 +11,24 @@ import { track } from '@/monitoring/analytics';
 import type { StoreItem } from '@/monetize/purchases.types';
 import { BoardColorsOverride, equippedTheme, useAccount } from '@/online/account';
 import { buyTheme, equipTheme, errorText } from '@/online/api';
-import { useTheme } from '@/theme';
+import { fonts, useTheme } from '@/theme';
+import { Body, Btn, Heading, Icon, Panel, Screen } from '@/ui';
+import { shade } from '@/ui/color';
 import { Coin } from '@/components/Coin';
 import { useStake } from '@/components/Stake';
 
 const IDS = Object.keys(THEMES) as ThemeId[];
 
-/** A strip of three pits in the given board's colors. */
+/** A strip of the board's pits in its own colours, on its own wood. */
 function Preview({ id }: { id: ThemeId }) {
   const c = BOARD_COLORS[id];
   return (
     <BoardColorsOverride.Provider value={c}>
-      <View style={[styles.preview, { backgroundColor: c.wood, borderColor: c.woodEdge }]}>
-        {[3, 6, 1].map((n, i) => (
-          <Pit key={i} count={n} size={44} />
+      <LinearGradient colors={[shade(c.wood, 0.14), shade(c.wood, -0.18)]} style={[styles.preview, { borderColor: c.woodEdge, borderBottomColor: shade(c.woodEdge, -0.3) }]}>
+        {[2, 4, 1, 3, 2, 5].map((n, i) => (
+          <Pit key={i} count={n} size={40} />
         ))}
-      </View>
+      </LinearGradient>
     </BoardColorsOverride.Provider>
   );
 }
@@ -74,82 +77,49 @@ export default function ShopScreen() {
   };
 
   const storeButton = (item: StoreItem) => (
-    <Pressable
-      key={item.id}
-      accessibilityRole="button"
-      disabled={shopBusy}
-      onPress={() => run(() => m.buyCoins(item))}
-      style={[styles.getRow, { borderColor: t.border }]}
-    >
-      <Text style={[styles.getTitle, { color: t.text }]}>{item.title}</Text>
-      <Text style={{ color: t.accent, fontWeight: '800' }}>{item.price}</Text>
-    </Pressable>
+    <Btn key={item.id} tone="plum" size="md" disabled={shopBusy} onPress={() => run(() => m.buyCoins(item))} a11yLabel={`${item.title}, ${item.price}`} faceStyle={styles.rowFace}>
+      <Coin size={24} spin={false} />
+      <Text style={[styles.rowTitle, { color: t.text }]}>{item.title}</Text>
+      <Text style={[styles.rowValue, { color: t.accent }]}>{item.price}</Text>
+    </Btn>
   );
 
   return (
-    <ScrollView contentContainerStyle={styles.page}>
+    <Screen sky="board">
       <Stack.Screen options={{ title: tr('shop.title') }} />
       <View style={styles.coinRow} accessible accessibilityLabel={tr('shop.have', { n: coins })}>
-        <Coin size={32} />
-        <Text style={[styles.coins, { color: t.text }]}>{coins}</Text>
+        <Coin size={36} />
+        <Text style={styles.coins}>{coins}</Text>
       </View>
-      <Text style={{ color: t.muted }}>{tr('shop.earn')}</Text>
-      {message && <Text style={{ color: t.accent, fontWeight: '700' }}>{message}</Text>}
+      <Body muted style={{ textAlign: 'center' }}>{tr('shop.earn')}</Body>
+      {message && (
+        <View style={styles.toast} accessibilityLiveRegion="polite">
+          <Text style={styles.toastText}>{message}</Text>
+        </View>
+      )}
 
       {(m.isPro || (online && m.storeAvailable)) && (
-        <View style={[styles.getCard, { backgroundColor: t.card, borderColor: t.accent }]}>
-          <Text style={[styles.name, { color: t.text }]}>
-            {tr('pro.title')}
-            {m.isPro ? ' ✓' : ''}
-          </Text>
-          <Text style={{ color: t.muted }}>{m.isPro ? tr('pro.active') : tr('pro.benefits')}</Text>
+        <LinearGradient colors={['#7A1F1F', '#3B0C0C']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.pro}>
+          <View style={styles.proHead}>
+            <Icon name="crown" size={32} color="#5A2E00" fill="#F5D76E" stroke={1.4} />
+            <Text style={styles.proTitle}>{tr('pro.title')}</Text>
+            {m.isPro && <Icon name="check" size={24} color="#F5D76E" stroke={3} />}
+          </View>
+          <Body style={{ color: '#FFE7C4' }}>{m.isPro ? tr('pro.active') : tr('pro.benefits')}</Body>
           {m.isPro ? (
             m.storeAvailable && (
-              <Pressable
-                accessibilityRole="button"
-                disabled={shopBusy}
-                onPress={() => run(async () => (await m.manageSubscription(), null))}
-                style={[styles.proButton, { borderColor: t.accent }]}
-              >
-                <Text style={{ color: t.accent, fontWeight: '800' }}>{tr('pro.manage')}</Text>
-              </Pressable>
+              <Btn tone="ghost" label={tr('pro.manage')} disabled={shopBusy} onPress={() => run(async () => (await m.manageSubscription(), null))} faceStyle={{ borderColor: '#D4AF37' }} />
             )
           ) : (
             <>
-              <Pressable
-                accessibilityRole="button"
-                disabled={shopBusy}
-                onPress={() => run(m.goPro)}
-                style={[styles.proButton, { backgroundColor: t.accent, borderColor: t.accent }]}
-              >
-                <Text style={{ color: '#fff', fontWeight: '800' }}>{tr('pro.go')}</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" disabled={shopBusy} onPress={() => run(m.restore)} style={styles.restore}>
-                <Text style={{ color: t.muted, fontWeight: '700' }}>{tr('shop.restore')}</Text>
-              </Pressable>
+              <Btn tone="gold" size="lg" label={tr('pro.go')} disabled={shopBusy} onPress={() => run(m.goPro)} />
+              <Btn tone="ghost" size="sm" label={tr('shop.restore')} disabled={shopBusy} onPress={() => run(m.restore)} faceStyle={{ borderWidth: 0 }} />
             </>
           )}
-        </View>
+        </LinearGradient>
       )}
 
-      {online && (m.adsReady || m.items.length > 0) && (
-        <View style={[styles.getCard, { backgroundColor: t.card, borderColor: t.border }]}>
-          <Text style={[styles.name, { color: t.text }]}>{tr('shop.getCoins')}</Text>
-          {m.adsReady && (
-            <Pressable
-              accessibilityRole="button"
-              disabled={shopBusy}
-              onPress={() => run(m.watchAdForCoins)}
-              style={[styles.getRow, { borderColor: t.border }]}
-            >
-              <Text style={[styles.getTitle, { color: t.text }]}>{tr('shop.watchAd')}</Text>
-              <Text style={{ color: t.accent, fontWeight: '800' }}>+25</Text>
-            </Pressable>
-          )}
-          {m.items.map(storeButton)}
-        </View>
-      )}
-
+      <Heading style={{ marginTop: 4 }}>{tr('shop.title')}</Heading>
       {IDS.map((id) => {
         const has = usable(id);
         const viaPro = has && !owned.has(id);
@@ -158,43 +128,65 @@ export default function ShopScreen() {
         const short = !has && coins < price;
         const label = on ? tr('shop.inUse') : has ? tr('shop.use') : tr('shop.buy', { price });
         return (
-          <View key={id} style={[styles.card, { backgroundColor: t.card, borderColor: on ? t.accent : t.border }]}>
+          <Panel key={id} border={on ? '#3BD16F' : '#4B2C78'} style={styles.card}>
             <Preview id={id} />
             <View style={styles.info}>
-              <Text style={[styles.name, { color: t.text }]}>{THEMES[id].name}</Text>
-              {viaPro && <Text style={{ color: t.muted, fontSize: 12 }}>{tr('pro.board')}</Text>}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${label} ${THEMES[id].name}`}
-                disabled={!online || on || short || busy !== null}
-                onPress={() => act(id)}
-                style={[
-                  styles.button,
-                  { backgroundColor: on ? t.card : t.accent, borderColor: t.accent, opacity: !online || short ? 0.45 : 1 },
-                ]}
-              >
-                <Text style={{ color: on ? t.accent : '#fff', fontWeight: '800' }}>{busy === id ? '…' : label}</Text>
-              </Pressable>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.name, { color: t.text }]}>{THEMES[id].name}</Text>
+                {viaPro && <Body muted>{tr('pro.board')}</Body>}
+              </View>
+              {on ? (
+                <View style={styles.inUse} accessible accessibilityLabel={`${label} ${THEMES[id].name}`}>
+                  <Icon name="check" size={18} color="#3BD16F" stroke={3} />
+                  <Text style={styles.inUseText}>{label}</Text>
+                </View>
+              ) : (
+                <Btn
+                  tone={has ? 'teal' : 'gold'}
+                  size="sm"
+                  label={busy === id ? '…' : label}
+                  a11yLabel={`${label} ${THEMES[id].name}`}
+                  disabled={!online || short || busy !== null}
+                  onPress={() => act(id)}
+                />
+              )}
             </View>
-          </View>
+          </Panel>
         );
       })}
-    </ScrollView>
+
+      {online && (m.adsReady || m.items.length > 0) && (
+        <Panel>
+          <Heading>{tr('shop.getCoins')}</Heading>
+          {m.adsReady && (
+            <Btn tone="blue" size="md" disabled={shopBusy} onPress={() => run(m.watchAdForCoins)} a11yLabel={`${tr('shop.watchAd')}, +25`} faceStyle={styles.rowFace}>
+              <Icon name="video" size={24} color="#FFF4E0" />
+              <Text style={[styles.rowTitle, { color: t.text }]}>{tr('shop.watchAd')}</Text>
+              <Text style={[styles.rowValue, { color: t.accent }]}>+25</Text>
+            </Btn>
+          )}
+          {m.items.map(storeButton)}
+        </Panel>
+      )}
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { padding: 16, gap: 12, maxWidth: 640, width: '100%', alignSelf: 'center' },
-  coinRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  coins: { fontSize: 28, fontWeight: '900', fontVariant: ['tabular-nums'] },
-  card: { borderWidth: 2, borderRadius: 16, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 14 },
-  preview: { flexDirection: 'row', borderRadius: 12, borderWidth: 2, padding: 6 },
-  info: { flex: 1, gap: 8 },
-  name: { fontSize: 17, fontWeight: '800' },
-  getCard: { borderWidth: 2, borderRadius: 16, padding: 14, gap: 8 },
-  getRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderWidth: 1, borderRadius: 12, padding: 12, minHeight: 48 },
-  getTitle: { fontSize: 16, fontWeight: '700' },
-  proButton: { alignSelf: 'flex-start', borderRadius: 999, borderWidth: 2, paddingHorizontal: 18, paddingVertical: 10, minHeight: 44, justifyContent: 'center' },
-  restore: { alignSelf: 'center', padding: 10, minHeight: 44, justifyContent: 'center' },
-  button: { alignSelf: 'flex-start', borderRadius: 999, borderWidth: 2, paddingHorizontal: 16, paddingVertical: 8, minHeight: 40, justifyContent: 'center' },
+  coinRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  coins: { fontSize: 40, fontFamily: fonts.display, color: '#FFC93C' },
+  toast: { padding: 12, borderRadius: 14, backgroundColor: '#3BD16F' },
+  toastText: { fontFamily: fonts.black, color: '#0B3318', textAlign: 'center' },
+  pro: { borderRadius: 22, borderWidth: 3, borderColor: '#D4AF37', padding: 16, gap: 10 },
+  proHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  proTitle: { flex: 1, fontFamily: fonts.display, fontSize: 26, color: '#F5D76E' },
+  card: { gap: 10, padding: 12 },
+  preview: { flexDirection: 'row', justifyContent: 'center', borderRadius: 16, borderWidth: 2, borderBottomWidth: 5, padding: 6 },
+  info: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  name: { fontSize: 19, fontFamily: fonts.display },
+  inUse: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 12, borderRadius: 14, borderWidth: 2, borderColor: '#3BD16F' },
+  inUseText: { fontFamily: fonts.black, fontSize: 14, color: '#3BD16F' },
+  rowFace: { justifyContent: 'flex-start', gap: 10 },
+  rowTitle: { flex: 1, fontFamily: fonts.black, fontSize: 15 },
+  rowValue: { fontFamily: fonts.display, fontSize: 18 },
 });

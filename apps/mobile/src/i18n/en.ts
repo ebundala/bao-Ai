@@ -17,6 +17,23 @@ export const en = {
   'level.local': 'Pass & play',
   'coins.label': '{n} coins',
 
+  // Redesign: lobby play button and the opponent screen
+  'home.play': 'Play',
+  'play.title': 'Choose your opponent',
+  'play.easyLine': 'Plays fast, makes mistakes. Good for learning the rules.',
+  'play.mediumLine': 'Grabs every capture it sees. Watch your front row.',
+  'play.hardLine': 'Thinks many moves ahead. Guards its nyumba.',
+  'play.levelOf': 'Difficulty {n} of 3',
+  'play.localLine': 'Two players, one phone. The board turns each move.',
+  'play.start': 'Play {name}',
+  'play.practice': 'Games on this device are practice: no coins or rating at stake.',
+  'play.prev': 'Previous game',
+  'play.next': 'Next game',
+  'play.gameOf': 'Game {n} of {total}',
+
+  'result.win': 'Ushindi!',
+  'result.loss': 'Umeshindwa',
+  'result.draw': 'Sare!',
   'home.guide': 'How to play',
   'guide.title': 'How to play',
   'guide.start': 'Starting position',

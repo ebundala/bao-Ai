@@ -1,33 +1,38 @@
-import { useColorScheme } from 'react-native';
+// Bao's look: night under the baobab. One palette for every screen (the game world is always
+// at dusk), so there is no light/dark split. Board colors (wood, pits, seeds) come from the
+// equipped board: see game/themes.ts.
 
-// Board colors (wood, pits, seeds) come from the equipped board: see game/themes.ts.
-const shared = {
-  legal: '#F2B544',
+const night = {
+  // Moves on the board.
+  legal: '#FFC93C',
   active: '#FFE08A',
-  capture: '#E0583B',
-  south: '#2F8F6B',
-  north: '#C2553A',
+  capture: '#E4572E',
+  // You (gold) and your opponent (clay red). South/North keep their names for the board code.
+  south: '#FFC93C',
+  north: '#E4572E',
+
+  bg: '#1B1238',
+  bgDeep: '#120B2A',
+  card: '#24143F',
+  cardHi: '#352058',
+  text: '#FFF4E0',
+  muted: '#C9B8E8',
+  border: '#4B2C78',
+  accent: '#FFC93C',
+  /** Text on gold. */
+  accentInk: '#4A2300',
+  good: '#3BD16F',
+  danger: '#FF9A7A',
+  teal: '#5EE6D6',
 };
 
-const light = {
-  ...shared,
-  bg: '#F6EFE3',
-  card: '#FFFFFF',
-  text: '#2A1C10',
-  muted: '#7A6650',
-  border: '#E3D6C2',
-  accent: '#B5651D',
-};
+export type Theme = typeof night;
+export const useTheme = (): Theme => night;
 
-const dark: typeof light = {
-  ...shared,
-  bg: '#17110C',
-  card: '#241B14',
-  text: '#F3EADB',
-  muted: '#B09A80',
-  border: '#3A2D21',
-  accent: '#E3A04F',
-};
-
-export type Theme = typeof light;
-export const useTheme = (): Theme => (useColorScheme() === 'dark' ? dark : light);
+/** Font families, loaded in the root layout. Display is for titles, numbers and big buttons. */
+export const fonts = {
+  display: 'LilitaOne_400Regular',
+  body: 'Nunito_700Bold',
+  bold: 'Nunito_800ExtraBold',
+  black: 'Nunito_900Black',
+} as const;

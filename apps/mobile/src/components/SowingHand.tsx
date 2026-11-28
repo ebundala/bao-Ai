@@ -1,7 +1,28 @@
 import { useEffect, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
+import Svg, { Ellipse, Rect } from 'react-native-svg';
 import { useBoardColors } from '@/online/account';
+import { fonts } from '@/theme';
+
+const SKIN = '#B97A45';
+const SKIN_DARK = '#3A1E08';
+
+/** An open hand, palm down, fingers pointing up the board (drawn, so it looks the same everywhere). */
+function HandArt({ size }: { size: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 48 48">
+      <Ellipse cx={25} cy={44} rx={12} ry={3} fill="rgba(0,0,0,0.35)" />
+      <Rect x={11} y={8} width={6.5} height={22} rx={3.25} fill={SKIN} stroke={SKIN_DARK} strokeWidth={1.8} />
+      <Rect x={18} y={3} width={6.5} height={26} rx={3.25} fill={SKIN} stroke={SKIN_DARK} strokeWidth={1.8} />
+      <Rect x={25} y={4} width={6.5} height={25} rx={3.25} fill={SKIN} stroke={SKIN_DARK} strokeWidth={1.8} />
+      <Rect x={32} y={9} width={6} height={21} rx={3} fill={SKIN} stroke={SKIN_DARK} strokeWidth={1.8} />
+      <Rect x={3} y={20} width={6.5} height={15} rx={3.25} fill={SKIN} stroke={SKIN_DARK} strokeWidth={1.8} transform="rotate(-38 6 27)" />
+      <Rect x={10} y={20} width={29} height={21} rx={10} fill={SKIN} stroke={SKIN_DARK} strokeWidth={1.8} />
+      <Rect x={14} y={23} width={14} height={5} rx={2.5} fill="rgba(255,255,255,0.22)" />
+    </Svg>
+  );
+}
 
 interface Props {
   /** Centre of the pit or store the hand is over; null hides the hand. */
@@ -65,7 +86,9 @@ export function SowingHand({ target, hand, size, ms, step, fromTop = false }: Pr
 
   return (
     <Animated.View pointerEvents="none" style={[styles.hand, { width: w, height: w }, anim]}>
-      <Text style={[styles.emoji, { fontSize: w * 0.8, lineHeight: w }, fromTop && styles.upsideDown]}>🤚</Text>
+      <View style={fromTop && styles.upsideDown}>
+        <HandArt size={w} />
+      </View>
       {hand > 0 && (
         <View style={[styles.badge, { backgroundColor: b.seed, borderColor: b.woodEdge }]}>
           <Text style={[styles.badgeText, { color: b.woodEdge }]}>{hand}</Text>
@@ -77,12 +100,6 @@ export function SowingHand({ target, hand, size, ms, step, fromTop = false }: Pr
 
 const styles = StyleSheet.create({
   hand: { position: 'absolute', left: 0, top: 0, alignItems: 'center', justifyContent: 'center' },
-  emoji: {
-    textAlign: 'center',
-    textShadowColor: 'rgba(0,0,0,0.45)',
-    textShadowRadius: 6,
-    textShadowOffset: { width: 2, height: 4 },
-  },
   upsideDown: { transform: [{ rotate: '180deg' }] },
   badge: {
     position: 'absolute',
@@ -96,5 +113,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeText: { fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  badgeText: { fontSize: 14, fontFamily: fonts.display },
 });

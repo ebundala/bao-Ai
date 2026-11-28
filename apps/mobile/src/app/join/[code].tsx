@@ -1,12 +1,13 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useT } from '@/i18n';
 import { track } from '@/monitoring/analytics';
 import { errorText, joinInvite } from '@/online/api';
 import { ensureSignedIn } from '@/online/firebase';
 import { registerForPush } from '@/online/push';
-import { useTheme } from '@/theme';
+import { fonts, useTheme } from '@/theme';
+import { Btn, Icon, Screen } from '@/ui';
 
 /** Opened from an invite link (bao://join/CODE or https://…/join/CODE) or the code box. */
 export default function JoinScreen() {
@@ -30,32 +31,42 @@ export default function JoinScreen() {
   }, [code]);
 
   return (
-    <View style={[styles.page, { backgroundColor: t.bg }]}>
+    <Screen sky="teal" scroll={false}>
       <Stack.Screen options={{ title: tr('join.title') }} />
-      {error ? (
-        <>
-          <Text style={[styles.error, { color: t.text }]}>{error}</Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.replace('/friends')}
-            style={[styles.button, { backgroundColor: t.accent }]}
-          >
-            <Text style={styles.buttonText}>{tr('join.tryAnother')}</Text>
-          </Pressable>
-        </>
-      ) : (
-        <>
-          <ActivityIndicator color={t.accent} />
-          <Text style={{ color: t.muted }}>{tr('join.joining', { code })}</Text>
-        </>
-      )}
-    </View>
+      <View style={styles.page}>
+        <View style={styles.badge}>
+          <Icon name="friends" size={48} color="#FFF4E0" stroke={2} />
+        </View>
+        {error ? (
+          <>
+            <Text style={[styles.error, { color: t.text }]}>{error}</Text>
+            <Btn tone="gold" size="lg" label={tr('join.tryAnother')} onPress={() => router.replace('/friends')} />
+          </>
+        ) : (
+          <>
+            <ActivityIndicator size="large" color={t.teal} />
+            <Text style={[styles.joining, { color: t.text }]} accessibilityLiveRegion="polite">
+              {tr('join.joining', { code })}
+            </Text>
+          </>
+        )}
+      </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 16 },
-  error: { fontSize: 17, fontWeight: '700', textAlign: 'center' },
-  button: { borderRadius: 999, paddingVertical: 14, paddingHorizontal: 24, minHeight: 48 },
-  buttonText: { color: '#fff', fontWeight: '800', fontSize: 16 },
+  page: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 18 },
+  badge: {
+    width: 96,
+    height: 96,
+    borderRadius: 26,
+    backgroundColor: '#8B5A2B',
+    borderBottomWidth: 6,
+    borderBottomColor: '#4A2509',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  error: { fontSize: 18, fontFamily: fonts.black, textAlign: 'center' },
+  joining: { fontSize: 22, fontFamily: fonts.display, textAlign: 'center' },
 });

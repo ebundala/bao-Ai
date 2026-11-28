@@ -1,146 +1,243 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { VARIANTS, variantBlurb, variantOrigin } from '@/game/variants';
-import { useT } from '@/i18n';
-import { useAccount } from '@/online/account';
-import { useTheme } from '@/theme';
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BoardPreview } from '@/components/BoardPreview';
 import { Coin } from '@/components/Coin';
 import { useStake } from '@/components/Stake';
+import { VARIANTS, variantBlurb, variantOrigin } from '@/game/variants';
+import { StringKey, useT } from '@/i18n';
+import { useAccount } from '@/online/account';
+import { fonts, useTheme } from '@/theme';
+import { Backdrop, Btn, Icon, IconName, Label } from '@/ui';
 
-const OPPONENTS = ['easy', 'medium', 'hard', 'local'] as const;
+const TABS: [StringKey, '/shop' | '/leaderboard' | '/guide' | '/profile', IconName][] = [
+  ['home.boards', '/shop', 'board'],
+  ['home.leaderboard', '/leaderboard', 'ranks'],
+  ['home.guide', '/guide', 'book'],
+  ['home.profile', '/profile', 'user'],
+];
 
 export default function Home() {
   const t = useTheme();
   const tr = useT();
-  const { online } = useAccount();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const { online, profile } = useAccount();
   const { coins } = useStake();
-  const [open, setOpen] = useState<string | null>(VARIANTS[0]!.id);
+  const [index, setIndex] = useState(0);
+  const v = VARIANTS[index]!;
+  const count = VARIANTS.length;
+  // Eight pit-widths across for every game (Bao's 8 pits, or 6 pits and two stores).
+  const pit = Math.max(18, Math.min(30, Math.floor((Math.min(width, 640) - 32 - 24 - 2 * 52 - 40) / 8)));
+  const name = profile?.name?.trim();
+
+  const tab = ([label, href, icon]: (typeof TABS)[number]) => (
+    <Pressable
+      key={href}
+      accessibilityRole="link"
+      onPress={() => router.push(href)}
+      style={({ pressed }) => [styles.tab, { opacity: pressed ? 0.6 : 1 }]}
+    >
+      <Icon name={icon} size={24} color={t.muted} />
+      <Text numberOfLines={1} style={[styles.tabText, { color: t.muted }]}>
+        {tr(label)}
+      </Text>
+    </Pressable>
+  );
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
-      <ScrollView contentContainerStyle={styles.page}>
-        <View style={styles.header}>
-          <Text style={[styles.title, { color: t.text }]}>Bao</Text>
-          {online && (
-            <View style={styles.coinRow} accessible accessibilityLabel={tr('coins.label', { n: coins ?? 0 })}>
-              <Coin size={22} />
-              <Text style={[styles.coins, { color: t.text }]}>{coins ?? '…'}</Text>
+    <SafeAreaView edges={['top']} style={styles.root}>
+      <Backdrop sky="dusk" scenery />
+      <ScrollView contentContainerStyle={[styles.page, { paddingBottom: 110 + insets.bottom }]}>
+        {/* The player: profile on the left, coins on the right. */}
+        <View style={styles.hud}>
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel={tr('home.profile')}
+            onPress={() => router.push('/profile')}
+            style={({ pressed }) => [styles.me, { opacity: pressed ? 0.7 : 1 }]}
+          >
+            <View style={styles.portrait}>
+              <View style={styles.portraitInner}>
+                {name ? (
+                  <Text style={styles.initial}>{name.charAt(0).toUpperCase()}</Text>
+                ) : (
+                  <Icon name="user" size={24} color={t.accent} />
+                )}
+              </View>
             </View>
+            <Text numberOfLines={1} style={[styles.meName, { color: t.text }]}>
+              {name || tr('home.profile')}
+            </Text>
+          </Pressable>
+          {online && (
+            <Pressable
+              accessibilityRole="link"
+              accessibilityLabel={tr('coins.label', { n: coins ?? 0 })}
+              onPress={() => router.push('/shop')}
+              style={({ pressed }) => [styles.coins, { opacity: pressed ? 0.7 : 1 }]}
+            >
+              <Coin size={24} />
+              <Text style={[styles.coinText, { color: t.text }]}>{coins ?? '…'}</Text>
+              <View style={styles.plus}>
+                <Icon name="plus" size={14} color="#0B3318" stroke={3} />
+              </View>
+            </Pressable>
           )}
         </View>
-        <Text style={[styles.subtitle, { color: t.muted }]}>{tr('home.subtitle')}</Text>
 
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.push('/online')}
-          style={({ pressed }) => [styles.online, { backgroundColor: t.accent, opacity: pressed ? 0.8 : 1 }]}
-        >
-          <Text style={styles.onlineTitle}>{tr('home.online')}</Text>
-          <Text style={styles.onlineSub}>{tr('home.onlineSub')}</Text>
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.push('/friends')}
-          style={({ pressed }) => [styles.friends, { borderColor: t.accent, backgroundColor: t.card, opacity: pressed ? 0.8 : 1 }]}
-        >
-          <Text style={[styles.friendsTitle, { color: t.text }]}>{tr('home.friends')}</Text>
-          <Text style={[styles.friendsSub, { color: t.muted }]}>{tr('home.friendsSub')}</Text>
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.push('/leagues')}
-          style={({ pressed }) => [styles.friends, { borderColor: t.accent, backgroundColor: t.card, opacity: pressed ? 0.8 : 1 }]}
-        >
-          <Text style={[styles.friendsTitle, { color: t.text }]}>{tr('home.leagues')}</Text>
-          <Text style={[styles.friendsSub, { color: t.muted }]}>{tr('home.leaguesSub')}</Text>
-        </Pressable>
-
-        <View style={styles.links}>
-          {(
-            [
-              ['home.profile', '/profile'],
-              ['home.leaderboard', '/leaderboard'],
-              ['home.boards', '/shop'],
-              ['home.guide', '/guide'],
-            ] as const
-          ).map(([label, href]) => (
-            <Pressable
-              key={href}
-              accessibilityRole="link"
-              onPress={() => router.push(href)}
-              style={({ pressed }) => [styles.link, { borderColor: t.border, backgroundColor: t.card, opacity: pressed ? 0.7 : 1 }]}
-            >
-              <Text style={{ color: t.text, fontWeight: '700' }}>{tr(label)}</Text>
-            </Pressable>
-          ))}
+        <View style={styles.logoWrap} accessible accessibilityRole="header" accessibilityLabel="Bao">
+          <Text style={styles.logo}>BAO</Text>
+          <Text style={[styles.subtitle, { color: '#E6D9FF' }]}>{tr('home.subtitle')}</Text>
         </View>
 
-        <Text style={[styles.section, { color: t.muted }]}>{tr('home.thisDevice')}</Text>
+        <Btn tone="blue" size="lg" icon="globe" label={tr('home.online')} sub={tr('home.onlineSub')} onPress={() => router.push('/online')} faceStyle={styles.bigFace} />
+        <View style={styles.pair}>
+          <Btn fill tone="teal" icon="friends" label={tr('home.friends')} lines={2} onPress={() => router.push('/friends')} faceStyle={styles.tileFace} />
+          <Btn fill tone="red" icon="trophy" label={tr('home.leagues')} lines={2} onPress={() => router.push('/leagues')} faceStyle={styles.tileFace} />
+        </View>
 
-        {VARIANTS.map((v) => {
-          const expanded = open === v.id;
-          return (
-            <View key={v.id} style={[styles.card, { backgroundColor: t.card, borderColor: expanded ? t.accent : t.border }]}>
-              <Pressable onPress={() => setOpen(expanded ? null : v.id)} accessibilityRole="button" accessibilityState={{ expanded }}>
-                <Text style={[styles.cardTitle, { color: t.text }]}>{v.title}</Text>
-                <Text style={[styles.origin, { color: t.accent }]}>{variantOrigin(v.id)}</Text>
-                <Text style={[styles.blurb, { color: t.muted }]}>{variantBlurb(v.id)}</Text>
-              </Pressable>
-              {expanded && (
-                <View style={styles.choices}>
-                  <Text style={[styles.choiceLabel, { color: t.muted }]}>{tr('home.playAgainst')}</Text>
-                  <View style={styles.chips}>
-                    {OPPONENTS.map((o) => (
-                      <Pressable
-                        key={o}
-                        accessibilityRole="button"
-                        onPress={() => router.push({ pathname: '/game/[variant]', params: { variant: v.id, opponent: o } })}
-                        style={({ pressed }) => [
-                          styles.chip,
-                          { backgroundColor: o === 'local' ? t.card : t.accent, borderColor: t.accent, opacity: pressed ? 0.7 : 1 },
-                        ]}
-                      >
-                        <Text style={{ color: o === 'local' ? t.accent : '#fff', fontWeight: '700' }}>{tr(`level.${o}`)}</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                </View>
-              )}
+        {/* On this device: pick a game, then an opponent. */}
+        <View style={styles.device}>
+          <Label style={{ textAlign: 'center' }}>{tr('home.thisDevice')}</Label>
+          <View style={styles.carousel}>
+            <Btn size="sm" icon="chevL" a11yLabel={tr('play.prev')} onPress={() => setIndex((index + count - 1) % count)} faceStyle={styles.arrow} />
+            <View style={styles.preview} accessible accessibilityLabel={v.title}>
+              <BoardPreview id={v.id} size={pit} />
             </View>
-          );
-        })}
-
+            <Btn size="sm" icon="chevR" a11yLabel={tr('play.next')} onPress={() => setIndex((index + 1) % count)} faceStyle={styles.arrow} />
+          </View>
+          <View style={styles.gameText} accessibilityLiveRegion="polite">
+            <Text style={[styles.gameTitle, { color: t.text }]}>{v.title}</Text>
+            <Text style={[styles.origin, { color: t.accent }]}>{variantOrigin(v.id)}</Text>
+            <Text style={[styles.blurb, { color: '#E6D9FF' }]}>{variantBlurb(v.id)}</Text>
+          </View>
+          <View style={styles.dots} accessible accessibilityLabel={tr('play.gameOf', { n: index + 1, total: count })}>
+            {VARIANTS.map((g, i) => (
+              <View key={g.id} style={[styles.dot, i === index && styles.dotOn]} />
+            ))}
+          </View>
+          <Btn
+            tone="gold"
+            size="xl"
+            icon="play"
+            label={tr('home.play')}
+            a11yLabel={`${tr('home.play')}: ${v.title}`}
+            onPress={() => router.push({ pathname: '/play/[variant]', params: { variant: v.id } })}
+          />
+        </View>
       </ScrollView>
+
+      <View style={[styles.tabBar, { bottom: 12 + insets.bottom }]} accessibilityRole="tablist">
+        {tab(TABS[0]!)}
+        {tab(TABS[1]!)}
+        <View style={styles.homeTab} accessibilityRole="tab" accessibilityState={{ selected: true }} accessibilityLabel="Bao">
+          <Icon name="home" size={28} color="#4A2300" stroke={2.6} />
+        </View>
+        {tab(TABS[2]!)}
+        {tab(TABS[3]!)}
+      </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { padding: 16, gap: 12, maxWidth: 640, width: '100%', alignSelf: 'center' },
-  header: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 24 },
-  title: { fontSize: 44, fontWeight: '900', letterSpacing: -1 },
-  coinRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  coins: { fontSize: 18, fontWeight: '800', fontVariant: ['tabular-nums'] },
-  links: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  link: { flexGrow: 1, flexBasis: '45%', borderWidth: 2, borderRadius: 12, paddingVertical: 12, alignItems: 'center', minHeight: 44, justifyContent: 'center' },
-  subtitle: { fontSize: 16, marginBottom: 12 },
-  online: { borderRadius: 16, padding: 18, gap: 2 },
-  onlineTitle: { color: '#fff', fontSize: 20, fontWeight: '800' },
-  onlineSub: { color: '#fff', fontSize: 14, opacity: 0.9 },
-  friends: { borderRadius: 16, borderWidth: 2, padding: 18, gap: 2 },
-  friendsTitle: { fontSize: 20, fontWeight: '800' },
-  friendsSub: { fontSize: 14 },
-  section: { fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5, marginTop: 8 },
-  card: { borderRadius: 16, borderWidth: 2, padding: 16 },
-  cardTitle: { fontSize: 20, fontWeight: '800' },
-  origin: { fontSize: 13, fontWeight: '700', marginTop: 2, textTransform: 'uppercase', letterSpacing: 0.5 },
-  blurb: { fontSize: 15, marginTop: 6 },
-  choices: { marginTop: 14 },
-  choiceLabel: { fontSize: 13, marginBottom: 8 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 999, borderWidth: 2, minHeight: 44, justifyContent: 'center' },
+  root: { flex: 1, backgroundColor: '#120B2A' },
+  page: { padding: 16, gap: 14, maxWidth: 640, width: '100%', alignSelf: 'center' },
+  hud: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52 },
+  me: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
+  portrait: {
+    width: 48,
+    height: 48,
+    borderRadius: 15,
+    backgroundColor: '#F59A0B',
+    borderBottomWidth: 4,
+    borderBottomColor: '#8A3F0B',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  portraitInner: { width: 40, height: 40, borderRadius: 11, backgroundColor: '#2A1846', alignItems: 'center', justifyContent: 'center' },
+  initial: { fontFamily: fonts.display, fontSize: 20, color: '#FFC93C' },
+  meName: { flexShrink: 1, fontFamily: fonts.black, fontSize: 16 },
+  coins: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 40,
+    paddingLeft: 6,
+    paddingRight: 5,
+    borderRadius: 20,
+    backgroundColor: '#0D0820',
+  },
+  coinText: { fontFamily: fonts.display, fontSize: 18 },
+  plus: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#3BD16F', alignItems: 'center', justifyContent: 'center' },
+  logoWrap: { alignItems: 'center', gap: 6 },
+  logo: {
+    fontFamily: fonts.display,
+    fontSize: 80,
+    lineHeight: 84,
+    letterSpacing: 4,
+    color: '#FFC93C',
+    textShadowColor: '#8A3F0B',
+    textShadowOffset: { width: 0, height: 6 },
+    textShadowRadius: 0,
+  },
+  subtitle: { fontFamily: fonts.bold, fontSize: 14, textAlign: 'center' },
+  bigFace: { minHeight: 76, justifyContent: 'flex-start' },
+  pair: { flexDirection: 'row', gap: 10 },
+  tileFace: { minHeight: 72 },
+  device: {
+    alignItems: 'stretch',
+    gap: 10,
+    padding: 14,
+    borderRadius: 24,
+    backgroundColor: 'rgba(13,8,32,0.72)',
+    borderWidth: 2,
+    borderColor: '#4B2C78',
+  },
+  carousel: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+  arrow: { width: 44, paddingHorizontal: 0 },
+  preview: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 120, paddingBottom: 8 },
+  gameText: { alignItems: 'center', gap: 2, minHeight: 74 },
+  gameTitle: { fontFamily: fonts.display, fontSize: 24 },
+  origin: { fontFamily: fonts.black, fontSize: 12, letterSpacing: 1, textTransform: 'uppercase' },
+  blurb: { fontFamily: fonts.bold, fontSize: 13, textAlign: 'center', lineHeight: 18 },
+  dots: { flexDirection: 'row', justifyContent: 'center', gap: 5 },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#4B2C78' },
+  dotOn: { width: 18, backgroundColor: '#FFC93C' },
+  tabBar: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    height: 68,
+    maxWidth: 616,
+    alignSelf: 'center',
+    borderRadius: 24,
+    backgroundColor: '#22133D',
+    borderWidth: 2,
+    borderColor: '#4B2C78',
+    flexDirection: 'row',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOpacity: 0.5,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 12,
+  },
+  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3, minHeight: 56 },
+  tabText: { fontFamily: fonts.black, fontSize: 11 },
+  homeTab: {
+    width: 62,
+    height: 62,
+    marginTop: -26,
+    borderRadius: 22,
+    backgroundColor: '#FFC93C',
+    borderWidth: 3,
+    borderColor: '#5A2E00',
+    borderBottomWidth: 6,
+    borderBottomColor: '#A35A00',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

@@ -1,13 +1,14 @@
 import type { Friend, VariantId } from '@bao/engine';
 import { router, Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { VARIANTS } from '@/game/variants';
 import { LangSetting, useI18n } from '@/i18n';
 import { analyticsAvailable, analyticsEnabled, setAnalyticsEnabled } from '@/monitoring/analytics';
 import { useAccount } from '@/online/account';
 import { challengeFriend, claimDailyBonus, errorText, removeFriend, setName, watchFriends } from '@/online/api';
-import { useTheme } from '@/theme';
+import { fonts, useTheme } from '@/theme';
+import { Body, Btn, Chip, field, Heading, Icon, Label, Panel, Screen } from '@/ui';
 import { Coin } from '@/components/Coin';
 import { useStake } from '@/components/Stake';
 
@@ -28,40 +29,31 @@ export default function ProfileScreen() {
 
   // Language and privacy settings work offline too.
   const settings = (
-    <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>
-      <Text style={[styles.heading, { color: t.text }]}>{tr('settings.title')}</Text>
-      <Text style={[styles.label, { color: t.muted }]}>{tr('settings.language')}</Text>
-      <View style={styles.chips} accessibilityRole="radiogroup">
+    <Panel>
+      <Heading>{tr('settings.title')}</Heading>
+      <Label>{tr('settings.language')}</Label>
+      <View style={styles.segment} accessibilityRole="radiogroup">
         {(
           [
             ['auto', tr('settings.auto')],
             ['en', 'English'],
             ['sw', 'Kiswahili'],
           ] as [LangSetting, string][]
-        ).map(([value, label]) => {
-          const on = setting === value;
-          return (
-            <Pressable
-              key={value}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: on }}
-              onPress={() => setLanguage(value)}
-              style={[styles.chip, { borderColor: t.accent, backgroundColor: on ? t.accent : t.card }]}
-            >
-              <Text style={{ color: on ? '#fff' : t.accent, fontWeight: '700', fontSize: 13 }}>{label}</Text>
-            </Pressable>
-          );
-        })}
+        ).map(([value, label]) => (
+          <Chip key={value} label={label} on={setting === value} onPress={() => setLanguage(value)} />
+        ))}
       </View>
       {analyticsAvailable && (
         <View style={styles.switchRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: t.text, fontWeight: '700' }}>{tr('settings.analytics')}</Text>
-            <Text style={{ color: t.muted, fontSize: 13 }}>{tr('settings.analyticsHelp')}</Text>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Body>{tr('settings.analytics')}</Body>
+            <Body muted>{tr('settings.analyticsHelp')}</Body>
           </View>
           <Switch
             value={stats}
             accessibilityLabel={tr('settings.analytics')}
+            trackColor={{ false: '#3A2260', true: '#3BD16F' }}
+            thumbColor="#FFF4E0"
             onValueChange={(on) => {
               setAnalyticsEnabled(on);
               setStats(on);
@@ -69,16 +61,19 @@ export default function ProfileScreen() {
           />
         </View>
       )}
-    </View>
+    </Panel>
   );
 
   if (!online) {
     return (
-      <ScrollView contentContainerStyle={styles.page}>
+      <Screen>
         <Stack.Screen options={{ title: tr('profile.title') }} />
-        <Text style={{ color: t.muted, textAlign: 'center' }}>{tr('profile.offline')}</Text>
+        <Panel border={t.capture} style={styles.offline}>
+          <Icon name="wifiOff" size={44} color={t.danger} stroke={2} />
+          <Body style={{ textAlign: 'center' }}>{tr('profile.offline')}</Body>
+        </Panel>
         {settings}
-      </ScrollView>
+      </Screen>
     );
   }
 
@@ -111,145 +106,129 @@ export default function ProfileScreen() {
     });
 
   const rated = VARIANTS.filter((v) => profile?.stats?.[v.id]);
+  const initial = (profile?.name ?? name).trim().charAt(0).toUpperCase();
 
   return (
-    <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+    <Screen scrollProps={{ keyboardShouldPersistTaps: 'handled' }}>
       <Stack.Screen options={{ title: tr('profile.title') }} />
 
-      <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>
-        <Text style={[styles.label, { color: t.muted }]}>{tr('profile.name')}</Text>
-        <View style={styles.row}>
+      <Panel border={t.accent} style={styles.nameCard}>
+        <View style={styles.portrait}>
+          <View style={styles.portraitInner}>
+            {initial ? <Text style={styles.initial}>{initial}</Text> : <Icon name="user" size={30} color={t.accent} />}
+          </View>
+        </View>
+        <View style={{ flex: 1, gap: 6 }}>
+          <Label>{tr('profile.name')}</Label>
           <TextInput
             value={name}
             onChangeText={setDraft}
             maxLength={20}
             accessibilityLabel={tr('profile.name')}
-            style={[styles.input, { color: t.text, borderColor: t.border }]}
+            style={[field, styles.nameInput]}
           />
-          <Pressable
-            accessibilityRole="button"
-            disabled={saving || name.trim() === profile?.name}
-            onPress={save}
-            style={[styles.small, { backgroundColor: t.accent, opacity: saving || name.trim() === profile?.name ? 0.5 : 1 }]}
-          >
-            <Text style={styles.smallText}>{tr('profile.save')}</Text>
-          </Pressable>
         </View>
-      </View>
+        <Btn tone="gold" size="sm" label={tr('profile.save')} disabled={saving || name.trim() === profile?.name} onPress={save} />
+      </Panel>
 
-      <View style={[styles.card, styles.coinsCard, { backgroundColor: t.card, borderColor: t.border }]}>
-        <View>
-          <Text style={[styles.label, { color: t.muted }]}>{tr('profile.coins')}</Text>
-          <View style={styles.coinRow}>
-            <Coin size={26} />
-            <Text style={[styles.big, { color: t.text }]}>{stakeCoins ?? '…'}</Text>
-          </View>
+      <Panel style={styles.coinsCard}>
+        <Coin size={40} />
+        <View style={{ flex: 1 }}>
+          <Label>{tr('profile.coins')}</Label>
+          <Text style={styles.big}>{stakeCoins ?? '…'}</Text>
         </View>
-        <Pressable
-          accessibilityRole="button"
+        <Btn
+          tone="green"
+          size="md"
+          label={tr('profile.daily')}
           onPress={() => run(async () => tr('profile.dailyDone', { n: (await claimDailyBonus({})).coins }))}
-          style={[styles.small, { backgroundColor: t.accent }]}
-        >
-          <Text style={styles.smallText}>{tr('profile.daily')}</Text>
-        </Pressable>
-      </View>
+        />
+      </Panel>
 
-      {message && <Text style={{ color: t.accent, textAlign: 'center', fontWeight: '700' }}>{message}</Text>}
+      {message && <Text style={[styles.message, { color: t.teal }]} accessibilityLiveRegion="polite">{message}</Text>}
 
-      <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>
-        <Text style={[styles.heading, { color: t.text }]}>{tr('profile.ratings')}</Text>
+      <Panel>
+        <Heading>{tr('profile.ratings')}</Heading>
         {rated.length === 0 ? (
-          <Text style={{ color: t.muted }}>{tr('profile.noRatings')}</Text>
+          <Body muted>{tr('profile.noRatings')}</Body>
         ) : (
-          rated.map((v) => {
-            const st = profile!.stats[v.id]!;
-            return (
-              <View key={v.id} style={styles.statRow}>
-                <Text style={[styles.statName, { color: t.text }]}>{v.title}</Text>
-                <Text style={[styles.rating, { color: t.accent }]}>{profile!.ratings[v.id]}</Text>
-                <Text style={{ color: t.muted }}>
-                  {tr(st.drawn ? 'profile.recordDraws' : 'profile.record', {
-                    w: st.won,
-                    l: st.played - st.won - st.drawn,
-                    d: st.drawn,
-                  })}
-                </Text>
-              </View>
-            );
-          })
+          <View style={styles.ratings}>
+            {rated.map((v) => {
+              const st = profile!.stats[v.id]!;
+              return (
+                <View key={v.id} style={styles.rating}>
+                  <Text numberOfLines={1} style={[styles.ratingGame, { color: '#E6D9FF' }]}>{v.title}</Text>
+                  <Text style={[styles.ratingValue, { color: t.accent }]}>{profile!.ratings[v.id]}</Text>
+                  <Text style={[styles.record, { color: t.muted }]}>
+                    {tr(st.drawn ? 'profile.recordDraws' : 'profile.record', {
+                      w: st.won,
+                      l: st.played - st.won - st.drawn,
+                      d: st.drawn,
+                    })}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
         )}
-      </View>
+      </Panel>
 
-      <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>
-        <Text style={[styles.heading, { color: t.text }]}>{tr('profile.friends')}</Text>
+      <Panel>
+        <Heading>{tr('profile.friends')}</Heading>
         {friends.length === 0 ? (
-          <Text style={{ color: t.muted }}>{tr('profile.noFriends')}</Text>
+          <Body muted>{tr('profile.noFriends')}</Body>
         ) : (
           <>
             <View style={styles.chips}>
-              {VARIANTS.map((v) => {
-                const on = v.id === challengeVariant;
-                return (
-                  <Pressable
-                    key={v.id}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: on }}
-                    onPress={() => setChallengeVariant(v.id)}
-                    style={[styles.chip, { borderColor: t.accent, backgroundColor: on ? t.accent : t.card }]}
-                  >
-                    <Text style={{ color: on ? '#fff' : t.accent, fontWeight: '700', fontSize: 13 }}>{v.title}</Text>
-                  </Pressable>
-                );
-              })}
+              {VARIANTS.map((v) => (
+                <Chip key={v.id} label={v.title} on={v.id === challengeVariant} onPress={() => setChallengeVariant(v.id)} />
+              ))}
             </View>
             {friends.map((f) => (
               <View key={f.uid} style={styles.friendRow}>
-                <Text style={[styles.statName, { color: t.text }]}>{f.name}</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={tr('profile.challengeLabel', { name: f.name })}
-                  onPress={() => challenge(f)}
-                  style={[styles.small, { backgroundColor: t.accent }]}
-                >
-                  <Text style={styles.smallText}>{tr('profile.challenge')}</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={tr('profile.removeLabel', { name: f.name })}
+                <View style={styles.friendTile}>
+                  <Text style={styles.friendInitial}>{f.name.trim().charAt(0).toUpperCase() || '?'}</Text>
+                </View>
+                <Text numberOfLines={1} style={[styles.friendName, { color: t.text }]}>{f.name}</Text>
+                <Btn tone="teal" size="sm" label={tr('profile.challenge')} a11yLabel={tr('profile.challengeLabel', { name: f.name })} onPress={() => challenge(f)} />
+                <Btn
+                  tone="ghost"
+                  size="sm"
+                  label={tr('profile.remove')}
+                  a11yLabel={tr('profile.removeLabel', { name: f.name })}
                   onPress={() => run(async () => (await removeFriend({ uid: f.uid }), null))}
-                  style={styles.remove}
-                >
-                  <Text style={{ color: t.muted, fontWeight: '700' }}>{tr('profile.remove')}</Text>
-                </Pressable>
+                />
               </View>
             ))}
           </>
         )}
-      </View>
+      </Panel>
 
       {settings}
-    </ScrollView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { padding: 16, gap: 14, maxWidth: 640, width: '100%', alignSelf: 'center' },
-  card: { borderWidth: 2, borderRadius: 16, padding: 16, gap: 10 },
-  coinsCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  coinRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  label: { fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
-  heading: { fontSize: 18, fontWeight: '800' },
-  big: { fontSize: 34, fontWeight: '900', fontVariant: ['tabular-nums'] },
-  row: { flexDirection: 'row', gap: 10, alignItems: 'center' },
-  input: { flex: 1, borderWidth: 2, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 17 },
-  small: { borderRadius: 999, paddingHorizontal: 16, paddingVertical: 10, minHeight: 44, justifyContent: 'center' },
-  smallText: { color: '#fff', fontWeight: '800' },
-  statRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  statName: { flex: 1, fontSize: 16, fontWeight: '700' },
-  rating: { fontSize: 18, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  offline: { alignItems: 'center', paddingVertical: 24 },
+  nameCard: { flexDirection: 'row', alignItems: 'flex-end', gap: 12 },
+  portrait: { width: 68, height: 68, borderRadius: 20, backgroundColor: '#F59A0B', borderBottomWidth: 5, borderBottomColor: '#8A3F0B', alignItems: 'center', justifyContent: 'center' },
+  portraitInner: { width: 58, height: 58, borderRadius: 16, backgroundColor: '#2A1846', alignItems: 'center', justifyContent: 'center' },
+  initial: { fontFamily: fonts.display, fontSize: 30, color: '#FFC93C' },
+  nameInput: { fontFamily: fonts.display, fontSize: 18, minHeight: 46 },
+  coinsCard: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  big: { fontSize: 32, fontFamily: fonts.display, color: '#FFC93C' },
+  message: { fontFamily: fonts.black, textAlign: 'center' },
+  ratings: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  rating: { flexGrow: 1, flexBasis: '45%', padding: 12, borderRadius: 16, backgroundColor: '#2E1A52', borderWidth: 2, borderColor: '#4B2C78' },
+  ratingGame: { fontFamily: fonts.black, fontSize: 12 },
+  ratingValue: { fontFamily: fonts.display, fontSize: 28 },
+  record: { fontFamily: fonts.bold, fontSize: 12 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  chip: { borderWidth: 2, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, minHeight: 36, justifyContent: 'center' },
-  friendRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  friendRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 52 },
+  friendTile: { width: 40, height: 40, borderRadius: 12, backgroundColor: '#3A2260', alignItems: 'center', justifyContent: 'center' },
+  friendInitial: { fontFamily: fonts.display, fontSize: 18, color: '#FFF4E0' },
+  friendName: { flex: 1, fontFamily: fonts.black, fontSize: 15 },
+  segment: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 6 },
-  remove: { padding: 10, minHeight: 44, justifyContent: 'center' },
 });

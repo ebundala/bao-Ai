@@ -8,7 +8,7 @@ import {
 } from '@bao/engine';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Coin } from '@/components/Coin';
 import { variantInfo } from '@/game/variants';
 import { StringKey, useT } from '@/i18n';
@@ -16,7 +16,8 @@ import { useAccount } from '@/online/account';
 import { challengeFixture, errorText, leaveLeague, startLeague, watchLeague } from '@/online/api';
 import { shareText } from '@/online/share';
 import { ensureSignedIn } from '@/online/firebase';
-import { useTheme } from '@/theme';
+import { fonts, useTheme } from '@/theme';
+import { Body, Btn, Heading, Label, Panel, Screen } from '@/ui';
 
 /** "2d 5h", "5h 12m" or "12m" until a time. */
 function timeLeft(until: number, now: number): string {
@@ -51,16 +52,20 @@ export default function LeagueScreen() {
 
   if (league === undefined) {
     return (
-      <View style={[styles.center, { backgroundColor: t.bg }]}>
-        <ActivityIndicator color={t.accent} />
-      </View>
+      <Screen sky="red" scroll={false}>
+        <View style={styles.center}>
+          <ActivityIndicator color={t.accent} />
+        </View>
+      </Screen>
     );
   }
   if (!league || !uid) {
     return (
-      <View style={[styles.center, { backgroundColor: t.bg }]}>
-        <Text style={{ color: t.capture }}>{error ?? tr('error.generic')}</Text>
-      </View>
+      <Screen sky="red" scroll={false}>
+        <View style={styles.center}>
+          <Text style={[styles.error, { color: t.danger }]}>{error ?? tr('error.generic')}</Text>
+        </View>
+      </Screen>
     );
   }
 
@@ -100,17 +105,19 @@ export default function LeagueScreen() {
   };
 
   const matchAction = (f: LeagueFixture, i: number) => {
-    if (f.result) return <Text style={[styles.result, { color: t.muted }]}>{resultFor(f)}</Text>;
+    if (f.result) {
+      const won = f.result !== 'draw' && (f.result === 'a' ? f.a : f.b) === uid;
+      const tag = f.result === 'draw' ? '#4B2C78' : won ? '#3BD16F' : '#6E200B';
+      return (
+        <View style={[styles.tag, { backgroundColor: tag }]}>
+          <Text style={[styles.tagText, { color: won ? '#0B3318' : '#FFF4E0' }]}>{resultFor(f)}</Text>
+        </View>
+      );
+    }
     if (league.status !== 'running') return null;
     if (f.gameId) {
       return (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.push({ pathname: '/online/[gameId]', params: { gameId: f.gameId! } })}
-          style={[styles.small, { backgroundColor: t.south }]}
-        >
-          <Text style={styles.smallText}>{tr('league.resume')}</Text>
-        </Pressable>
+        <Btn size="sm" tone="plum" label={tr('league.resume')} onPress={() => router.push({ pathname: '/online/[gameId]', params: { gameId: f.gameId! } })} />
       );
     }
     if (waitingFor === i) {
@@ -119,98 +126,105 @@ export default function LeagueScreen() {
     }
     // An invite already waiting (theirs, or ours from before): pressing works out which.
     return (
-      <Pressable accessibilityRole="button" disabled={busy} onPress={() => play(i)} style={[styles.small, { backgroundColor: t.accent, opacity: busy ? 0.6 : 1 }]}>
-        <Text style={styles.smallText}>{tr(f.inviteCode ? 'league.joinMatch' : 'league.play')}</Text>
-      </Pressable>
+      <Btn
+        size="sm"
+        tone={f.inviteCode ? 'teal' : 'gold'}
+        disabled={busy}
+        label={tr(f.inviteCode ? 'league.joinMatch' : 'league.play')}
+        onPress={() => play(i)}
+      />
     );
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.page}>
+    <Screen sky="red">
       <Stack.Screen options={{ title: league.name }} />
 
-      <View style={[styles.card, { backgroundColor: t.card, borderColor: t.accent }]}>
+      <Panel border={t.accent}>
         <Text style={[styles.title, { color: t.text }]}>{league.name}</Text>
-        <Text style={{ color: t.muted, fontWeight: '700' }}>
+        <Text style={[styles.meta, { color: t.muted }]}>
           {variantInfo(league.variant).title} · {tr(`league.status.${league.status}` as StringKey)}
           {league.status === 'running' && league.endsAt ? ` · ${tr('league.endsIn', { t: timeLeft(league.endsAt, Date.now()) })}` : ''}
         </Text>
+        {/* The pot as three medals. */}
+        <View style={styles.medals} accessible accessibilityLabel={`${tr('league.pool', { n: pool })}. ${tr('league.prizes', { a: prizes[0]!, b: prizes[1]!, c: prizes[2]! })}`}>
+          {MEDALS.map((m, i) => (
+            <View key={i} style={[styles.medal, { backgroundColor: m.face, borderColor: m.edge, borderBottomColor: m.lip }]}>
+              <Text style={[styles.medalPlace, { color: m.ink }]}>{i + 1}</Text>
+              <Text style={[styles.medalCoins, { color: m.ink }]}>{prizes[i]}</Text>
+            </View>
+          ))}
+        </View>
         <View style={styles.poolRow}>
-          <Coin size={30} />
-          <View>
-            <Text style={[styles.poolText, { color: t.text }]}>{tr('league.pool', { n: pool })}</Text>
-            <Text style={{ color: t.muted }}>{tr('league.prizes', { a: prizes[0]!, b: prizes[1]!, c: prizes[2]! })}</Text>
-          </View>
+          <Coin size={22} />
+          <Text style={[styles.poolText, { color: t.text }]}>{tr('league.pool', { n: pool })}</Text>
         </View>
         {league.status === 'finished' && myPrize > 0 && (
-          <Text style={[styles.prizeWon, { color: t.south }]}>{tr('league.prizeWon', { n: myPrize })}</Text>
+          <View style={styles.prizeWon}>
+            <Text style={styles.prizeWonText}>{tr('league.prizeWon', { n: myPrize })}</Text>
+          </View>
         )}
-      </View>
+      </Panel>
 
-      {error && <Text style={{ color: t.capture, fontWeight: '700' }}>{error}</Text>}
+      {error && <Text style={[styles.error, { color: t.danger }]}>{error}</Text>}
 
       {league.status === 'open' && (
-        <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>
-          <Text style={[styles.label, { color: t.muted }]}>{tr('league.codeLabel')}</Text>
-          <Text selectable style={[styles.code, { color: t.text }]} accessibilityLabel={league.code.split('').join(' ')}>
+        <Panel>
+          <Label>{tr('league.codeLabel')}</Label>
+          <Text selectable style={styles.code} accessibilityLabel={league.code.split('').join(' ')}>
             {league.code}
           </Text>
-          <Pressable
-            accessibilityRole="button"
+          <Btn
+            tone="teal"
+            size="lg"
+            icon="share"
+            label={tr('league.share')}
             onPress={async () => {
               const how = await shareText(tr('league.shareMessage', { name: league.name, fee: league.fee, code: league.code })).catch(() => null);
               setNote(how === 'copied' ? tr('friends.copied') : null);
             }}
-            style={[styles.primary, { backgroundColor: t.accent }]}
-          >
-            <Text style={styles.primaryText}>{tr('league.share')}</Text>
-          </Pressable>
-          {note && <Text style={{ color: t.muted }}>{note}</Text>}
-          <Text style={[styles.label, { color: t.muted }]}>{tr('league.players', { n: league.players.length })}</Text>
+          />
+          {note && <Body style={{ color: t.teal }}>{note}</Body>}
+          <Label>{tr('league.players', { n: league.players.length })}</Label>
           {league.players.map((p) => (
-            <Text key={p} style={{ color: t.text, fontWeight: '700' }}>
+            <Body key={p}>
               • {name(p)}
               {p === league.host ? ' ★' : ''}
-            </Text>
+            </Body>
           ))}
           {host ? (
             <>
               {league.players.length < LEAGUE_MIN_PLAYERS && (
-                <Text style={{ color: t.muted }}>{tr('league.needPlayers', { n: LEAGUE_MIN_PLAYERS })}</Text>
+                <Body muted>{tr('league.needPlayers', { n: LEAGUE_MIN_PLAYERS })}</Body>
               )}
-              <Pressable
-                accessibilityRole="button"
+              <Btn
+                tone="gold"
+                size="lg"
+                label={tr('league.start')}
                 disabled={busy || league.players.length < LEAGUE_MIN_PLAYERS}
                 onPress={() => run(() => startLeague({ leagueId: league.id }))}
-                style={[styles.primary, { backgroundColor: t.south, opacity: busy || league.players.length < LEAGUE_MIN_PLAYERS ? 0.5 : 1 }]}
-              >
-                <Text style={styles.primaryText}>{tr('league.start')}</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" disabled={busy} onPress={() => run(() => leaveLeague({ leagueId: league.id }))} style={styles.secondary}>
-                <Text style={{ color: t.capture, fontWeight: '700' }}>{tr('league.cancel')}</Text>
-              </Pressable>
+              />
+              <Btn tone="ghost" label={tr('league.cancel')} disabled={busy} onPress={() => run(() => leaveLeague({ leagueId: league.id }))} />
             </>
           ) : (
-            <Pressable
-              accessibilityRole="button"
+            <Btn
+              tone="ghost"
+              label={tr('league.leave')}
               disabled={busy}
               onPress={() => run(async () => {
                 await leaveLeague({ leagueId: league.id });
                 router.back();
               })}
-              style={styles.secondary}
-            >
-              <Text style={{ color: t.capture, fontWeight: '700' }}>{tr('league.leave')}</Text>
-            </Pressable>
+            />
           )}
-          <Text style={{ color: t.muted }}>{tr('league.rules')}</Text>
-        </View>
+          <Body muted>{tr('league.rules')}</Body>
+        </Panel>
       )}
 
       {(league.status === 'running' || league.status === 'finished') && (
         <>
-          <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>
-            <Text style={[styles.heading, { color: t.text }]}>{tr('league.table')}</Text>
+          <Panel>
+            <Heading>{tr('league.table')}</Heading>
             <View style={[styles.tr, styles.th]}>
               <Text style={[styles.pos, { color: t.muted }]}>#</Text>
               <Text style={[styles.who, { color: t.muted }]} />
@@ -224,16 +238,16 @@ export default function LeagueScreen() {
             {table.map((r, i) => {
               const prize = league.status === 'finished' ? (league.prizes?.[r.uid] ?? 0) : i < 3 ? prizes[i]! : 0;
               return (
-                <View key={r.uid} style={[styles.tr, r.uid === uid && { backgroundColor: t.bg, borderRadius: 8 }]}>
-                  <Text style={[styles.pos, { color: t.text }]}>{i + 1}</Text>
+                <View key={r.uid} style={[styles.tr, r.uid === uid && styles.meRow]}>
+                  <Text style={[styles.pos, { color: i < 3 ? MEDALS[i]!.face : t.muted }]}>{i + 1}</Text>
                   <View style={styles.who}>
-                    <Text numberOfLines={1} style={{ color: t.text, fontWeight: '800', flexShrink: 1 }}>
+                    <Text numberOfLines={1} style={[styles.whoText, { color: t.text }]}>
                       {name(r.uid)}
                     </Text>
                     {prize > 0 && (
                       <View style={styles.prize}>
                         <Coin size={12} spin={false} />
-                        <Text style={{ color: t.muted, fontSize: 12, fontWeight: '700' }}>{prize}</Text>
+                        <Text style={[styles.prizeText, { color: t.accent }]}>{prize}</Text>
                       </View>
                     )}
                   </View>
@@ -242,25 +256,25 @@ export default function LeagueScreen() {
                       {n}
                     </Text>
                   ))}
-                  <Text style={[styles.pts, { color: t.text }]}>{r.points}</Text>
+                  <Text style={[styles.pts, { color: t.accent }]}>{r.points}</Text>
                 </View>
               );
             })}
-          </View>
+          </Panel>
 
-          <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>
-            <Text style={[styles.heading, { color: t.text }]}>{tr('league.matches')}</Text>
+          <Panel>
+            <Heading>{tr('league.matches')}</Heading>
             {mine.map(({ f, i }) => (
               <View key={i} style={styles.match}>
                 <Text style={[styles.matchName, { color: t.text }]}>{tr('league.vs', { name: name(f.a === uid ? f.b : f.a) })}</Text>
                 {matchAction(f, i)}
               </View>
             ))}
-          </View>
+          </Panel>
 
           {others.length > 0 && (
-            <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>
-              <Text style={[styles.heading, { color: t.text }]}>{tr('league.allMatches')}</Text>
+            <Panel>
+              <Heading>{tr('league.allMatches')}</Heading>
               {others.map(({ f, i }) => (
                 <View key={i} style={styles.match}>
                   <Text style={[styles.matchName, { color: t.text }]}>
@@ -271,38 +285,48 @@ export default function LeagueScreen() {
                   </Text>
                 </View>
               ))}
-            </View>
+            </Panel>
           )}
         </>
       )}
-    </ScrollView>
+    </Screen>
   );
 }
 
+/** Gold, silver and bronze. */
+const MEDALS = [
+  { face: '#FFC93C', edge: '#5A2E00', lip: '#A35A00', ink: '#4A2300' },
+  { face: '#DCD5EA', edge: '#3A2E5C', lip: '#5A4A80', ink: '#2A1846' },
+  { face: '#D98A52', edge: '#4A2509', lip: '#6E3A12', ink: '#2A1004' },
+];
+
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  page: { padding: 16, gap: 14, maxWidth: 640, width: '100%', alignSelf: 'center' },
-  card: { borderWidth: 2, borderRadius: 16, padding: 16, gap: 10 },
-  title: { fontSize: 22, fontWeight: '900' },
-  heading: { fontSize: 18, fontWeight: '800' },
-  label: { fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
-  poolRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 4 },
-  poolText: { fontSize: 18, fontWeight: '900' },
-  prizeWon: { fontSize: 17, fontWeight: '900' },
-  code: { fontSize: 34, fontWeight: '900', letterSpacing: 6, textAlign: 'center' },
-  primary: { borderRadius: 999, paddingVertical: 14, alignItems: 'center', minHeight: 48, justifyContent: 'center' },
-  primaryText: { color: '#fff', fontWeight: '800', fontSize: 16 },
-  secondary: { padding: 10, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  tr: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6, paddingHorizontal: 4, gap: 4 },
-  th: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#9996' },
-  pos: { width: 20, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  error: { fontFamily: fonts.black, textAlign: 'center' },
+  title: { fontSize: 26, fontFamily: fonts.display },
+  meta: { fontFamily: fonts.black, fontSize: 13 },
+  medals: { flexDirection: 'row', gap: 8 },
+  medal: { flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 18, borderWidth: 2, borderBottomWidth: 6 },
+  medalPlace: { fontFamily: fonts.black, fontSize: 12 },
+  medalCoins: { fontFamily: fonts.display, fontSize: 24 },
+  poolRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  poolText: { fontSize: 16, fontFamily: fonts.black },
+  prizeWon: { padding: 12, borderRadius: 16, backgroundColor: '#FFC93C', borderWidth: 3, borderColor: '#5A2E00' },
+  prizeWonText: { fontFamily: fonts.display, fontSize: 22, color: '#4A2300', textAlign: 'center' },
+  code: { fontSize: 34, fontFamily: fonts.display, letterSpacing: 6, textAlign: 'center', color: '#FFC93C' },
+  tr: { flexDirection: 'row', alignItems: 'center', minHeight: 40, paddingHorizontal: 6, gap: 4, borderRadius: 12 },
+  th: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#4B2C78', borderRadius: 0 },
+  meRow: { backgroundColor: 'rgba(255,201,60,0.16)' },
+  pos: { width: 22, fontFamily: fonts.display, fontSize: 16 },
   who: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 },
+  whoText: { fontFamily: fonts.black, fontSize: 14, flexShrink: 1 },
   prize: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  num: { width: 26, textAlign: 'center', fontVariant: ['tabular-nums'] },
-  pts: { width: 40, textAlign: 'right', fontWeight: '900', fontVariant: ['tabular-nums'] },
-  match: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 44 },
-  matchName: { fontSize: 16, fontWeight: '700', flexShrink: 1 },
-  result: { fontWeight: '700' },
-  small: { borderRadius: 999, paddingHorizontal: 16, paddingVertical: 10, minHeight: 40, justifyContent: 'center' },
-  smallText: { color: '#fff', fontWeight: '800' },
+  prizeText: { fontSize: 12, fontFamily: fonts.black },
+  num: { width: 26, textAlign: 'center', fontFamily: fonts.display, fontSize: 15 },
+  pts: { width: 40, textAlign: 'right', fontFamily: fonts.display, fontSize: 16 },
+  match: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 52 },
+  matchName: { fontSize: 15, fontFamily: fonts.black, flexShrink: 1 },
+  result: { fontFamily: fonts.black, fontSize: 13 },
+  tag: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 },
+  tagText: { fontFamily: fonts.black, fontSize: 12 },
 });

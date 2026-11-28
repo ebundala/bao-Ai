@@ -1,4 +1,10 @@
+import { LilitaOne_400Regular } from '@expo-google-fonts/lilita-one/400Regular';
+import { Nunito_700Bold } from '@expo-google-fonts/nunito/700Bold';
+import { Nunito_800ExtraBold } from '@expo-google-fonts/nunito/800ExtraBold';
+import { Nunito_900Black } from '@expo-google-fonts/nunito/900Black';
+import { useFonts } from 'expo-font';
 import { Stack, usePathname } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { I18nProvider } from '@/i18n';
@@ -7,25 +13,42 @@ import { trackScreen } from '@/monitoring/analytics';
 import { Sentry } from '@/monitoring/sentry';
 import { AccountProvider } from '@/online/account';
 import { useNotificationRouting } from '@/online/notifications';
-import { useTheme } from '@/theme';
+import { fonts, useTheme } from '@/theme';
+
+// Keep the splash up until the game's fonts are in, so the first frame already looks right.
+SplashScreen.preventAutoHideAsync().catch(() => {});
+
+/** Opens the game a tapped notification points to; mounted with the navigator. */
+function NotificationRouting() {
+  useNotificationRouting();
+  return null;
+}
 
 function RootLayout() {
   const t = useTheme();
   const pathname = usePathname();
-  useNotificationRouting();
+  const [loaded, error] = useFonts({ LilitaOne_400Regular, Nunito_700Bold, Nunito_800ExtraBold, Nunito_900Black });
+  const ready = loaded || !!error;
   useEffect(() => trackScreen(pathname), [pathname]);
+  useEffect(() => {
+    if (ready) SplashScreen.hideAsync().catch(() => {});
+  }, [ready]);
+
+  if (!ready) return null;
 
   return (
     <I18nProvider>
       <AccountProvider>
         <MonetizeProvider>
-          <StatusBar style="auto" />
+          <StatusBar style="light" />
+          <NotificationRouting />
           <Stack
             screenOptions={{
               headerStyle: { backgroundColor: t.bg },
-              headerTintColor: t.text,
+              headerTintColor: t.accent,
+              headerTitleStyle: { fontFamily: fonts.display, fontSize: 22, color: t.text },
               headerShadowVisible: false,
-              contentStyle: { backgroundColor: t.bg },
+              contentStyle: { backgroundColor: t.bgDeep },
             }}
           >
             <Stack.Screen name="index" options={{ headerShown: false }} />

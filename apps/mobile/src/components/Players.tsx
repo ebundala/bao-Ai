@@ -1,3 +1,5 @@
+import type { Level } from '@bao/ai';
+import { LinearGradient } from 'expo-linear-gradient';
 import { ReactNode, useEffect } from 'react';
 import { StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import Animated, {
@@ -11,7 +13,9 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useBoardColors } from '@/online/account';
-import { useTheme } from '@/theme';
+import { fonts, useTheme } from '@/theme';
+import { BOT_LOOK, BotFace } from '@/ui/BotFace';
+import { shade } from '@/ui/color';
 import { Pit } from './Pit';
 
 /** Gently fades its content in and out while `on`, to draw the eye to whose turn it is. */
@@ -30,11 +34,16 @@ export function Pulse({ on, style, children }: { on: boolean; style?: StyleProp<
   return <Animated.View style={[style, anim]}>{children}</Animated.View>;
 }
 
-/** The opponent: a round avatar with their initial (🤖 for the computer), ringed while it's their turn. */
+/**
+ * The opponent's portrait: a rounded tile with their initial, or the computer's carved mask
+ * for its level. Ringed while it's their turn; their name (the character's, for the
+ * computer) and the online rating below.
+ */
 export function Avatar({
   name,
   detail,
   bot,
+  botLevel,
   color,
   active,
   size = 44,
@@ -43,34 +52,43 @@ export function Avatar({
   /** Small line under the avatar (online rating). */
   detail?: string;
   bot?: boolean;
+  /** The computer's level, which picks its mask and name. */
+  botLevel?: Level;
   color: string;
   active: boolean;
   size?: number;
 }) {
   const t = useTheme();
   const ring = size + 10;
+  const radius = size * 0.3;
   const initial = name.trim().charAt(0).toUpperCase() || '?';
+  const shown = bot && botLevel ? BOT_LOOK[botLevel].name : name;
   return (
     <View style={styles.avatar} accessible accessibilityLabel={detail ? `${name}, ${detail}` : name}>
       <View style={{ width: ring, height: ring, alignItems: 'center', justifyContent: 'center' }}>
-        {active && (
-          <Pulse on style={[styles.ring, { borderRadius: ring / 2, borderColor: color }]} />
-        )}
-        <View
+        {active && <Pulse on style={[styles.ring, { borderRadius: radius + 5, borderColor: color }]} />}
+        <LinearGradient
+          colors={bot ? [shade(botLevel ? BOT_LOOK[botLevel].glow : color, -0.1), '#120B2A'] : [shade(color, 0.15), shade(color, -0.35)]}
           style={{
             width: size,
             height: size,
-            borderRadius: size / 2,
-            backgroundColor: bot ? t.card : color,
+            borderRadius: radius,
             borderColor: color,
             borderWidth: 2,
             alignItems: 'center',
             justifyContent: 'center',
           }}
         >
-          <Text style={{ color: '#fff', fontWeight: '800', fontSize: size * 0.45 }}>{bot ? '🤖' : initial}</Text>
-        </View>
+          {bot ? (
+            <BotFace level={botLevel ?? 'medium'} size={size * 0.82} />
+          ) : (
+            <Text style={{ color: '#FFF4E0', fontFamily: fonts.display, fontSize: size * 0.5 }}>{initial}</Text>
+          )}
+        </LinearGradient>
       </View>
+      <Text numberOfLines={1} style={[styles.name, { color: t.text, maxWidth: Math.max(ring + 20, 76) }]}>
+        {shown}
+      </Text>
       {detail ? (
         <Text numberOfLines={1} style={[styles.detail, { color: t.muted }]}>
           {detail}
@@ -87,9 +105,9 @@ export function Avatar({
 export function StorePit({ count, size, label }: { count: number; size: number; label: string }) {
   const b = useBoardColors();
   return (
-    <View style={[styles.pod, { backgroundColor: b.wood, borderColor: b.woodEdge }]}>
+    <LinearGradient colors={[shade(b.wood, 0.14), shade(b.wood, -0.18)]} style={[styles.pod, { borderColor: b.woodEdge }]}>
       <Pit count={count} size={size} label={label} />
-    </View>
+    </LinearGradient>
   );
 }
 
@@ -106,17 +124,18 @@ export function TurnBar({ color, edge }: { color: string; edge: 'top' | 'bottom'
 const styles = StyleSheet.create({
   avatar: { alignItems: 'center', gap: 2 },
   ring: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderWidth: 3 },
-  detail: { fontSize: 11, fontWeight: '700' },
+  name: { fontSize: 13, fontFamily: fonts.display },
+  detail: { fontSize: 11, fontFamily: fonts.black },
   pod: { borderWidth: 3, borderRadius: 14, padding: 4, alignSelf: 'center' },
   dots: { flexDirection: 'row', gap: 4 },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  badgeCard: { borderWidth: 2, borderRadius: 14, paddingVertical: 8, paddingHorizontal: 4, alignItems: 'center', gap: 6, minHeight: 124 },
+  badgeCard: { borderWidth: 2, borderRadius: 18, paddingVertical: 8, paddingHorizontal: 4, alignItems: 'center', gap: 6, minHeight: 124 },
   badge: { alignItems: 'center', justifyContent: 'center' },
-  caption: { fontSize: 13, fontWeight: '800', textAlign: 'center', lineHeight: 16 },
+  caption: { fontSize: 13, fontFamily: fonts.black, textAlign: 'center', lineHeight: 16 },
   clock: { alignSelf: 'stretch', alignItems: 'center', gap: 2, paddingHorizontal: 4 },
   track: { alignSelf: 'stretch', height: 5, borderRadius: 3, overflow: 'hidden' },
   fill: { height: 5, borderRadius: 3 },
-  clockText: { fontSize: 11, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  clockText: { fontSize: 12, fontFamily: fonts.display },
   bar: {
     position: 'absolute',
     left: 24,
@@ -180,7 +199,7 @@ export function StatusBadge({
   const low = clock !== null && clock !== undefined && clock <= 10;
   return (
     <View
-      style={[styles.badgeCard, { width, backgroundColor: t.card, borderColor: color }]}
+      style={[styles.badgeCard, { width, backgroundColor: 'rgba(13,8,32,0.8)', borderColor: color }]}
       accessible
       accessibilityLiveRegion="polite"
       accessibilityLabel={clock !== null && clock !== undefined ? `${caption}, ${clock}s` : caption}

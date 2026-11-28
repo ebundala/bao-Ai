@@ -1,7 +1,7 @@
 import type { VariantId } from '@bao/engine';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, TextInput, View } from 'react-native';
 import { VARIANTS, variantInfo } from '@/game/variants';
 import { useT } from '@/i18n';
 import { track } from '@/monitoring/analytics';
@@ -9,7 +9,8 @@ import { cancelInvite, createInvite, errorText, watchInvite } from '@/online/api
 import { ensureSignedIn } from '@/online/firebase';
 import { registerForPush } from '@/online/push';
 import { shareInvite } from '@/online/share';
-import { useTheme } from '@/theme';
+import { fonts, useTheme } from '@/theme';
+import { Body, Btn, Chip, codeField, Heading, Panel, Screen } from '@/ui';
 import { StakeNote } from '@/components/Stake';
 
 export default function FriendsScreen() {
@@ -80,62 +81,47 @@ export default function FriendsScreen() {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+    <Screen sky="teal" scrollProps={{ keyboardShouldPersistTaps: 'handled' }}>
       <Stack.Screen options={{ title: tr('friends.title') }} />
-      <StakeNote />
 
-      <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>
-        <Text style={[styles.heading, { color: t.text }]}>{tr('friends.invite')}</Text>
+      <Panel border="#2EC4B6">
+        <Heading>{tr('friends.invite')}</Heading>
         {code ? (
           <>
-            <Text style={{ color: t.muted }}>{tr('friends.sendCode')}</Text>
-            <Text selectable style={[styles.code, { color: t.text }]} accessibilityLabel={`${tr('friends.codeLabel')} ${code.split('').join(' ')}`}>
-              {code}
-            </Text>
-            <Pressable accessibilityRole="button" onPress={share} style={[styles.primary, { backgroundColor: t.accent }]}>
-              <Text style={styles.primaryText}>{tr('friends.share')}</Text>
-            </Pressable>
-            {shared && <Text style={{ color: t.muted, textAlign: 'center' }}>{shared}</Text>}
-            <View style={styles.row}>
-              <ActivityIndicator color={t.accent} />
-              <Text style={{ color: t.text }}>{tr('friends.waiting')}</Text>
+            <Body muted>{tr('friends.sendCode')}</Body>
+            <View
+              style={styles.tiles}
+              accessible
+              accessibilityLabel={`${tr('friends.codeLabel')} ${code.split('').join(' ')}`}
+            >
+              {code.split('').map((ch, i) => (
+                <View key={i} style={styles.tile}>
+                  <Text style={styles.tileText}>{ch}</Text>
+                </View>
+              ))}
             </View>
-            <Pressable accessibilityRole="button" onPress={cancel} style={styles.secondary}>
-              <Text style={{ color: t.accent, fontWeight: '700' }}>{tr('friends.cancel')}</Text>
-            </Pressable>
+            <Btn tone="teal" size="lg" icon="share" label={tr('friends.share')} onPress={share} />
+            {shared && <Body style={{ color: t.teal, textAlign: 'center' }}>{shared}</Body>}
+            <View style={styles.waiting}>
+              <ActivityIndicator color={t.teal} />
+              <Body>{tr('friends.waiting')}</Body>
+            </View>
+            <Btn tone="ghost" label={tr('friends.cancel')} onPress={cancel} />
           </>
         ) : (
           <>
             <View style={styles.chips}>
-              {VARIANTS.map((v) => {
-                const on = v.id === variant;
-                return (
-                  <Pressable
-                    key={v.id}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: on }}
-                    onPress={() => setVariant(v.id)}
-                    style={[styles.chip, { borderColor: t.accent, backgroundColor: on ? t.accent : t.card }]}
-                  >
-                    <Text style={{ color: on ? '#fff' : t.accent, fontWeight: '700' }}>{v.title}</Text>
-                  </Pressable>
-                );
-              })}
+              {VARIANTS.map((v) => (
+                <Chip key={v.id} label={v.title} on={v.id === variant} onPress={() => setVariant(v.id)} />
+              ))}
             </View>
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy}
-              onPress={create}
-              style={[styles.primary, { backgroundColor: t.accent, opacity: busy ? 0.6 : 1 }]}
-            >
-              <Text style={styles.primaryText}>{tr(busy ? 'friends.creating' : 'friends.create')}</Text>
-            </Pressable>
+            <Btn tone="gold" size="lg" label={tr(busy ? 'friends.creating' : 'friends.create')} disabled={busy} onPress={create} />
           </>
         )}
-      </View>
+      </Panel>
 
-      <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>
-        <Text style={[styles.heading, { color: t.text }]}>{tr('friends.gotCode')}</Text>
+      <Panel>
+        <Heading>{tr('friends.gotCode')}</Heading>
         <TextInput
           value={typed}
           onChangeText={setTyped}
@@ -146,37 +132,31 @@ export default function FriendsScreen() {
           autoCorrect={false}
           maxLength={8}
           accessibilityLabel={tr('friends.codeLabel')}
-          style={[styles.input, { color: t.text, borderColor: t.border }]}
+          style={codeField}
         />
-        <Pressable accessibilityRole="button" onPress={join} style={[styles.primary, { backgroundColor: t.accent }]}>
-          <Text style={styles.primaryText}>{tr('friends.join')}</Text>
-        </Pressable>
-      </View>
+        <Btn tone="teal" size="lg" label={tr('friends.join')} onPress={join} />
+      </Panel>
 
-      {error && <Text style={{ color: t.capture, textAlign: 'center' }}>{error}</Text>}
-    </ScrollView>
+      {error && <Text style={[styles.error, { color: t.danger }]}>{error}</Text>}
+      <StakeNote />
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { padding: 16, gap: 14, maxWidth: 640, width: '100%', alignSelf: 'center' },
-  card: { borderWidth: 2, borderRadius: 16, padding: 18, gap: 12 },
-  heading: { fontSize: 18, fontWeight: '800' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { borderWidth: 2, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10, minHeight: 44, justifyContent: 'center' },
-  code: { fontSize: 40, fontWeight: '900', letterSpacing: 8, textAlign: 'center', fontVariant: ['tabular-nums'] },
-  primary: { borderRadius: 999, paddingVertical: 14, paddingHorizontal: 20, alignItems: 'center', minHeight: 48 },
-  primaryText: { color: '#fff', fontWeight: '800', fontSize: 16 },
-  secondary: { padding: 10, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
-  input: {
-    borderWidth: 2,
+  tiles: { flexDirection: 'row', gap: 6 },
+  tile: {
+    flex: 1,
+    height: 58,
     borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 22,
-    fontWeight: '800',
-    letterSpacing: 6,
-    textAlign: 'center',
+    backgroundColor: '#8B5A2B',
+    borderBottomWidth: 5,
+    borderBottomColor: '#4A2509',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
+  tileText: { fontFamily: fonts.display, fontSize: 30, color: '#FFF4E0', textShadowColor: '#3A1E08', textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 0 },
+  waiting: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, padding: 10, borderRadius: 14, backgroundColor: 'rgba(46,196,182,0.12)' },
+  error: { fontFamily: fonts.black, textAlign: 'center' },
 });

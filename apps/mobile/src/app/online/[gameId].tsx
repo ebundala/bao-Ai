@@ -10,7 +10,8 @@ import { track } from '@/monitoring/analytics';
 import { addFriend, errorText } from '@/online/api';
 import { useChat } from '@/online/useChat';
 import { useOnlineGame } from '@/online/useOnlineGame';
-import { useTheme } from '@/theme';
+import { fonts, useTheme } from '@/theme';
+import { Backdrop } from '@/ui';
 
 
 export default function OnlineGameScreen() {
@@ -42,12 +43,13 @@ export default function OnlineGameScreen() {
 
   if (!g.game || !g.variant || g.seat === null) {
     return (
-      <View style={[styles.center, { backgroundColor: t.bg }]}>
+      <View style={styles.center}>
+        <Backdrop sky="board" />
         <Stack.Screen options={{ title: tr('online.title') }} />
         {g.error ? (
-          <Text style={{ color: t.capture, textAlign: 'center' }}>{g.error}</Text>
+          <Text style={{ color: t.danger, textAlign: 'center', fontFamily: fonts.black }}>{g.error}</Text>
         ) : (
-          <ActivityIndicator color={t.accent} />
+          <ActivityIndicator size="large" color={t.accent} />
         )}
       </View>
     );

@@ -21,6 +21,23 @@ export const sw: Record<StringKey, string> = {
   'level.local': 'Wawili kwa simu moja',
   'coins.label': 'Sarafu {n}',
 
+  // Redesign: lobby play button and the opponent screen
+  'home.play': 'Cheza',
+  'play.title': 'Chagua mpinzani',
+  'play.easyLine': 'Anacheza haraka, anakosea. Mzuri kwa kujifunza sheria.',
+  'play.mediumLine': 'Anakula kila anachokiona. Linda safu yako ya mbele.',
+  'play.hardLine': 'Anafikiria hatua nyingi mbele. Analinda nyumba yake.',
+  'play.levelOf': 'Ugumu {n} kati ya 3',
+  'play.localLine': 'Wachezaji wawili, simu moja. Bao linageuka kila zamu.',
+  'play.start': 'Cheza na {name}',
+  'play.practice': 'Michezo ya simu hii ni mazoezi: hakuna sarafu wala alama hatarini.',
+  'play.prev': 'Mchezo uliopita',
+  'play.next': 'Mchezo unaofuata',
+  'play.gameOf': 'Mchezo {n} kati ya {total}',
+
+  'result.win': 'Ushindi!',
+  'result.loss': 'Umeshindwa',
+  'result.draw': 'Sare!',
   'home.guide': 'Jinsi ya kucheza',
   'guide.title': 'Jinsi ya kucheza',
   'guide.start': 'Bao linavyoanza',

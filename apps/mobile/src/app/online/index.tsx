@@ -1,14 +1,24 @@
 import type { Ticket, VariantId } from '@bao/engine';
 import { router, Stack } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
 import { StakeNote, useStake } from '@/components/Stake';
-import { VARIANTS } from '@/game/variants';
+import { VARIANTS, variantInfo } from '@/game/variants';
 import { useT } from '@/i18n';
 import { track } from '@/monitoring/analytics';
 import { errorText, joinQueue, leaveQueue, watchTicket } from '@/online/api';
 import { ensureSignedIn, usingEmulators } from '@/online/firebase';
-import { useTheme } from '@/theme';
+import { fonts, useTheme } from '@/theme';
+import { Btn, Chip, Icon, Label, Screen } from '@/ui';
 
 /** After this long without an opponent, offer a game against the computer. */
 const BOT_OFFER_MS = 30_000;
@@ -102,70 +112,82 @@ export default function OnlineLobby() {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.page}>
+    <Screen sky="blue">
       <Stack.Screen options={{ title: tr('lobby.title') }} />
-      <Text style={[styles.label, { color: t.muted }]}>{tr('lobby.game')}</Text>
-      <View style={styles.chips}>
-        {VARIANTS.map((v) => {
-          const on = v.id === variant;
-          return (
-            <Pressable
-              key={v.id}
-              disabled={searching}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: on, disabled: searching }}
-              onPress={() => setVariant(v.id)}
-              style={[styles.chip, { borderColor: t.accent, backgroundColor: on ? t.accent : t.card, opacity: searching && !on ? 0.5 : 1 }]}
-            >
-              <Text style={{ color: on ? '#fff' : t.accent, fontWeight: '700' }}>{v.title}</Text>
-            </Pressable>
-          );
-        })}
+      <Label>{tr('lobby.game')}</Label>
+      <View style={styles.games}>
+        {VARIANTS.map((v) => (
+          <Chip key={v.id} label={v.title} on={v.id === variant} disabled={searching} onPress={() => setVariant(v.id)} />
+        ))}
+      </View>
+
+      {/* Seeds circling a pit: they speed up while we look for an opponent. */}
+      <View style={styles.stage}>
+        <Orbit fast={searching} />
+        <Text style={[styles.headline, { color: t.text }]} accessibilityLiveRegion="polite">
+          {searching ? tr('lobby.looking', { n: Math.floor(waited / 1000) }) : variantInfo(variant).title}
+        </Text>
       </View>
 
       {!searching && <StakeNote />}
       {searching ? (
-        <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>
-          <ActivityIndicator color={t.accent} />
-          <Text style={[styles.waiting, { color: t.text }]}>{tr('lobby.looking', { n: Math.floor(waited / 1000) })}</Text>
-          {waited >= BOT_OFFER_MS && (
-            <Pressable accessibilityRole="button" onPress={playBot} style={[styles.primary, { backgroundColor: t.accent }]}>
-              <Text style={styles.primaryText}>{tr('lobby.playBot')}</Text>
-            </Pressable>
-          )}
-          <Pressable accessibilityRole="button" onPress={cancel} style={styles.secondary}>
-            <Text style={{ color: t.accent, fontWeight: '700' }}>{tr('lobby.cancel')}</Text>
-          </Pressable>
-        </View>
+        <>
+          {waited >= BOT_OFFER_MS && <Btn tone="gold" size="lg" icon="play" label={tr('lobby.playBot')} onPress={playBot} />}
+          <Btn tone="ghost" size="md" label={tr('lobby.cancel')} onPress={cancel} />
+        </>
       ) : (
-        <Pressable
-          accessibilityRole="button"
-          disabled={short}
-          accessibilityState={{ disabled: short }}
-          onPress={find}
-          style={[styles.primary, { backgroundColor: t.accent, opacity: short ? 0.45 : 1 }]}
-        >
-          <Text style={styles.primaryText}>{tr('lobby.find')}</Text>
-        </Pressable>
+        <Btn tone="gold" size="xl" icon="search" label={tr('lobby.find')} disabled={short} onPress={find} />
       )}
 
-      {error && <Text style={{ color: t.capture, textAlign: 'center' }}>{error}</Text>}
-      {usingEmulators && (
-        <Text style={[styles.hint, { color: t.muted }]}>{tr('lobby.dev')}</Text>
-      )}
-    </ScrollView>
+      {error && <Text style={[styles.error, { color: t.danger }]}>{error}</Text>}
+      {usingEmulators && <Text style={[styles.hint, { color: t.muted }]}>{tr('lobby.dev')}</Text>}
+    </Screen>
+  );
+}
+
+/** Four seeds orbiting a carved pit. */
+function Orbit({ fast }: { fast: boolean }) {
+  const turn = useSharedValue(0);
+  const reduce = useReducedMotion();
+  useEffect(() => {
+    cancelAnimation(turn);
+    turn.value = 0;
+    if (reduce) return;
+    turn.value = withRepeat(withTiming(360, { duration: fast ? 2400 : 14000, easing: Easing.linear }), -1);
+    return () => cancelAnimation(turn);
+  }, [fast, reduce, turn]);
+  const anim = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value}deg` }] }));
+  return (
+    <View style={styles.orbit} accessible={false}>
+      <Animated.View style={[StyleSheet.absoluteFill, anim]}>
+        <View style={[styles.seed, { left: 83, top: 0 }]} />
+        <View style={[styles.seed, { left: 83, bottom: 0 }]} />
+        <View style={[styles.seed, { top: 83, left: 0 }]} />
+        <View style={[styles.seed, { top: 83, right: 0 }]} />
+      </Animated.View>
+      <View style={styles.pit}>
+        <Icon name="globe" size={52} color="#5EA8FF" stroke={1.8} />
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { padding: 16, gap: 14, maxWidth: 640, width: '100%', alignSelf: 'center' },
-  label: { fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { borderWidth: 2, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10, minHeight: 44, justifyContent: 'center' },
-  card: { borderWidth: 2, borderRadius: 16, padding: 20, alignItems: 'center', gap: 12 },
-  waiting: { fontSize: 16, fontWeight: '700' },
-  primary: { borderRadius: 999, paddingVertical: 14, paddingHorizontal: 20, alignItems: 'center', minHeight: 48 },
-  primaryText: { color: '#fff', fontWeight: '800', fontSize: 16 },
-  secondary: { padding: 10, minHeight: 44, justifyContent: 'center' },
-  hint: { fontSize: 12, textAlign: 'center' },
+  games: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  stage: { alignItems: 'center', gap: 12, paddingVertical: 12 },
+  orbit: { width: 182, height: 182, alignItems: 'center', justifyContent: 'center' },
+  seed: { position: 'absolute', width: 16, height: 16, borderRadius: 8, backgroundColor: '#EBD9A8', borderBottomWidth: 3, borderColor: '#8E713E' },
+  pit: {
+    width: 112,
+    height: 112,
+    borderRadius: 56,
+    backgroundColor: '#2A170B',
+    borderWidth: 7,
+    borderColor: '#7A4519',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headline: { fontFamily: fonts.display, fontSize: 22, textAlign: 'center' },
+  error: { fontFamily: fonts.black, textAlign: 'center' },
+  hint: { fontFamily: fonts.bold, fontSize: 12, textAlign: 'center' },
 });

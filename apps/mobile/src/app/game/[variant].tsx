@@ -65,6 +65,8 @@ export default function LocalGameScreen() {
         bottom={0}
         name={name}
         bot={vsAi}
+        botLevel={opponent.kind === 'ai' ? opponent.level : undefined}
+        localPair={opponent.kind === 'local'}
         status={status}
         over={state.winner !== null && !animating}
         notice={animating ? null : game.notice}

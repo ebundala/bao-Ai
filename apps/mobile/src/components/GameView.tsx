@@ -1,3 +1,4 @@
+import type { Level } from '@bao/ai';
 import { baoBoard, GameState, Move, Player, Variant } from '@bao/engine';
 import * as Haptics from 'expo-haptics';
 import { createContext, ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -8,7 +9,10 @@ import type { Frame } from '@/game/playback';
 import { moveLabel, moveParts, VariantInfo } from '@/game/variants';
 import { playSound, useSound, useSoundStyle } from '@/game/sound';
 import { useT } from '@/i18n';
-import { useTheme } from '@/theme';
+import { fonts, useTheme } from '@/theme';
+import { Btn } from '@/ui/Btn';
+import { Backdrop } from '@/ui/Screen';
+import { Icon, IconName } from '@/ui/Icon';
 import type { Chat } from '@/online/useChat';
 import { Board } from './Board';
 import { ChatBubble, ChatButton, ChatPanel } from './Chat';
@@ -35,6 +39,10 @@ interface Props {
   detail?: (p: Player) => string | undefined;
   /** The opponent is the computer. */
   bot?: boolean;
+  /** The computer's level: picks its portrait and character name. */
+  botLevel?: Level;
+  /** Two players on this device: whoever wins, the result is a win. */
+  localPair?: boolean;
   status: string;
   /** Extra line under the status (notices, clocks, errors). */
   notice?: string | null;
@@ -55,6 +63,13 @@ const CHOICE_W = 150;
 /** Menu buttons sit two to a row, so the popup fits the short side of a turned screen. */
 const MENU_W = 150;
 const MENU_GAP = 10;
+/** The end of a game: badge colour, icon and ribbon for each result. */
+const RESULT = {
+  win: { badge: '#FFC93C', icon: 'trophy', ribbon: '#C9461F', lip: '#6E200B' },
+  loss: { badge: '#B6ACCB', icon: 'flag', ribbon: '#4A3C72', lip: '#1B1238' },
+  draw: { badge: '#5EE6D6', icon: 'equal', ribbon: '#1E9488', lip: '#0F5650' },
+} as const satisfies Record<string, { badge: string; icon: IconName; ribbon: string; lip: string }>;
+
 /** Every game button has the same size: this width by this height. */
 const BUTTON_W = 108;
 const BUTTON_H = 48;
@@ -73,7 +88,7 @@ function labelFont(label: string, width: number): { fontSize: number; lines: num
 }
 
 export function GameView(props: Props) {
-  const { info, variant, state, frame, legalMoves, onPlay, bottom, name, detail, bot, status, notice, toolbar, over, clock, chat } = props;
+  const { info, variant, state, frame, legalMoves, onPlay, bottom, name, detail, bot, botLevel, localPair, status, notice, toolbar, over, clock, chat } = props;
   const t = useTheme();
   const tr = useT();
   const [selected, setSelected] = useState<number | null>(null);
@@ -133,13 +148,24 @@ export function GameView(props: Props) {
   };
 
   const playing = state.winner === null;
+  const result = playing ? null : state.winner === 'draw' ? 'draw' : state.winner === bottom || localPair ? 'win' : 'loss';
+  const resultHead = result ? (
+    <View style={styles.resultHead}>
+      <View style={[styles.resultIcon, { backgroundColor: RESULT[result].badge }]}>
+        <Icon name={RESULT[result].icon} size={52} color="#2A1846" stroke={2.4} />
+      </View>
+      <View style={[styles.ribbon, { backgroundColor: RESULT[result].ribbon, borderBottomColor: RESULT[result].lip }]}>
+        <Text style={styles.ribbonText}>{tr(`result.${result}`)}</Text>
+      </View>
+    </View>
+  ) : null;
   // The status badge (turned layout): a picture of the moment and a short caption.
   const sowing = frame.active !== null || frame.store !== null || frame.hand > 0;
-  const emoji = (e: string) => <Text style={styles.badgeEmoji}>{e}</Text>;
+  const glyph = (name: IconName, color = '#2A1846') => <Icon name={name} size={30} color={color} stroke={2.6} />;
   const badge = (() => {
     if (!playing) {
-      const icon = state.winner === 'draw' ? '🤝' : state.winner === bottom ? '🏆' : '🏳️';
-      return <StatusBadge width={GUTTER} color={t.accent} icon={emoji(icon)} caption={status} />;
+      const icon: IconName = state.winner === 'draw' ? 'equal' : state.winner === bottom ? 'trophy' : 'flag';
+      return <StatusBadge width={GUTTER} color={t.accent} icon={glyph(icon)} caption={status} />;
     }
     if (sowing) {
       // Seeds still in the sowing hand.
@@ -150,20 +176,20 @@ export function GameView(props: Props) {
             <View style={styles.inHandSeed} />
           </View>
         ) : (
-          emoji('🤚')
+          glyph('hand')
         );
       return <StatusBadge width={GUTTER} color={color(frame.mover)} icon={icon} caption={tr('game.sowing')} />;
     }
     if (legalMoves.length > 0) {
       return (
-        <StatusBadge width={GUTTER} color={color(state.toMove)} icon={emoji('🤚')} caption={status} pulse clock={clock} />
+        <StatusBadge width={GUTTER} color={color(state.toMove)} icon={glyph('hand')} caption={status} pulse clock={clock} />
       );
     }
     return (
       <StatusBadge
         width={GUTTER}
         color={color(state.toMove)}
-        icon={<ThinkingDots color="#FFFFFF" />}
+        icon={<ThinkingDots color="#2A1846" />}
         caption={bot ? tr('game.thinkingShort') : status}
         clock={clock}
       />
@@ -186,7 +212,7 @@ export function GameView(props: Props) {
   ) : null;
   const statusBox = (
     <View
-      style={[styles.status, { borderColor: playing ? color(state.toMove) : t.accent, backgroundColor: t.card }]}
+      style={[styles.status, { borderColor: playing ? color(state.toMove) : t.accent, backgroundColor: 'rgba(13,8,32,0.8)' }]}
     >
       {dot}
       <Text style={[styles.statusText, { color: t.text }]} accessibilityLiveRegion="polite">
@@ -204,6 +230,7 @@ export function GameView(props: Props) {
       name={name(top)}
       detail={detail?.(top)}
       bot={bot}
+      botLevel={botLevel}
       color={color(top)}
       active={playing && state.toMove === top}
       size={size}
@@ -243,7 +270,7 @@ export function GameView(props: Props) {
     options.length > 1 ? (
       <View style={styles.choiceLayer}>
         <Pressable style={styles.cover} onPress={() => setSelected(null)} accessibilityLabel={tr('game.close')} />
-        <View style={[styles.choiceCard, { backgroundColor: t.card, borderColor: t.accent }]}>
+        <View style={[styles.choiceCard, { backgroundColor: t.cardHi, borderColor: t.accent }]}>
           <Text style={[styles.choiceTitle, { color: t.text }]}>{tr('game.choose')}</Text>
           <ButtonWidth.Provider value={CHOICE_W}>
             <View style={styles.optionRow}>
@@ -266,7 +293,7 @@ export function GameView(props: Props) {
             onPress={() => setSelected(null)}
             style={styles.closeBtn}
           >
-            <Text style={[styles.closeX, { color: t.muted }]}>✕</Text>
+            <Icon name="close" size={20} color={t.muted} stroke={2.8} />
           </Pressable>
         </View>
       </View>
@@ -285,6 +312,7 @@ export function GameView(props: Props) {
     const boardWidth = boardDimensions(info, fittedSize).width;
     return (
       <View style={styles.flex}>
+      <Backdrop sky="board" />
       <ScrollView contentContainerStyle={styles.page}>
         {statusBox}
         {noticeLine}
@@ -303,6 +331,24 @@ export function GameView(props: Props) {
           {soundButton}
         </View>
       </ScrollView>
+      {over && menuOpen && (
+        <View style={styles.backdrop}>
+          <Pressable style={styles.cover} onPress={() => setMenuOpen(false)} accessibilityLabel={tr('game.close')} />
+          <View style={[styles.menuCard, { backgroundColor: t.cardHi, borderColor: t.accent }]}>
+            {resultHead}
+            <Text style={[styles.menuTitle, { color: t.text }]} accessibilityLiveRegion="polite">{status}</Text>
+            {notice ? <Text style={[styles.noticeSmall, { color: t.accent }]}>{notice}</Text> : null}
+            <ButtonWidth.Provider value={MENU_W}>
+              <CloseMenu.Provider value={() => setMenuOpen(false)}>
+                <View style={styles.menuItems}>
+                  {toolbar}
+                  <GameButton label={tr('game.close')} onPress={() => setMenuOpen(false)} />
+                </View>
+              </CloseMenu.Provider>
+            </ButtonWidth.Provider>
+          </View>
+        </View>
+      )}
       {chat?.open && <ChatPanel chat={chat} width={Math.min(440, windowWidth - 24)} height={Math.min(480, windowHeight - 140)} />}
       </View>
     );
@@ -319,6 +365,7 @@ export function GameView(props: Props) {
   const close = () => setMenuOpen(false);
   return (
     <View style={styles.fill} onLayout={(e) => setArea(e.nativeEvent.layout)}>
+      <Backdrop sky="board" />
       {area && (
         <Turned width={stageW} height={stageH}>
           <View style={styles.stage}>
@@ -331,7 +378,7 @@ export function GameView(props: Props) {
               <View style={styles.gutterTop}>
                 {chat && <ChatButton chat={chat} />}
                 <ButtonWidth.Provider value={GUTTER}>
-                  <GameButton label="☰" a11yLabel={tr('game.menu')} big onPress={() => setMenuOpen(true)} />
+                  <GameButton label="" icon="menu" a11yLabel={tr('game.menu')} big onPress={() => setMenuOpen(true)} />
                 </ButtonWidth.Provider>
               </View>
             </View>
@@ -352,7 +399,8 @@ export function GameView(props: Props) {
               <View style={styles.backdrop}>
                 {/* Tapping outside the card closes the menu (a sibling, so buttons don't nest). */}
                 <Pressable style={styles.cover} onPress={close} accessibilityLabel={tr('game.close')} />
-                <View style={[styles.menuCard, { backgroundColor: t.card, borderColor: t.border }]}>
+                <View style={[styles.menuCard, { backgroundColor: t.cardHi, borderColor: t.accent }]}>
+                  {over ? resultHead : null}
                   <Text style={[styles.menuTitle, { color: t.text }]}>{over ? status : tr('game.menu')}</Text>
                   {notice && over ? <Text style={[styles.noticeSmall, { color: t.accent }]}>{notice}</Text> : null}
                   <ButtonWidth.Provider value={MENU_W}>
@@ -389,11 +437,12 @@ function GameButton({
   big,
   keepOpen,
   arrow,
+  icon,
 }: {
   label: string;
   onPress: () => void;
   disabled?: boolean;
-  /** Filled in the accent colour (move choices) rather than outlined. */
+  /** Filled in gold (move choices) rather than the plain button colour. */
   filled?: boolean;
   /** Spoken label when `label` is only an icon. */
   a11yLabel?: string;
@@ -403,8 +452,9 @@ function GameButton({
   keepOpen?: boolean;
   /** Move choices: a large direction arrow above the words. */
   arrow?: string | null;
+  /** An icon in place of the words. */
+  icon?: IconName;
 }) {
-  const t = useTheme();
   const width = useContext(ButtonWidth);
   const closeMenu = useContext(CloseMenu);
   const fitted = labelFont(label, width);
@@ -413,35 +463,33 @@ function GameButton({
     : arrow
       ? { fontSize: Math.min(14, fitted.fontSize), lines: 2 }
       : fitted;
+  const ink = filled ? '#4A2300' : '#FFF4E0';
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={a11yLabel ?? label}
+    <Btn
+      tone={filled ? 'gold' : 'plum'}
+      size="sm"
+      a11yLabel={a11yLabel ?? label}
       disabled={disabled}
       onPress={() => {
         onPress();
         if (!keepOpen) closeMenu?.();
       }}
-      style={({ pressed }) => [
-        styles.button,
-        { width },
-        arrow && styles.arrowButton,
-        filled
-          ? { borderColor: t.accent, backgroundColor: t.accent }
-          : { borderColor: t.border, backgroundColor: t.card },
-        { opacity: disabled ? 0.4 : pressed ? 0.7 : 1 },
-      ]}
+      style={{ width }}
+      faceStyle={[styles.button, arrow ? styles.arrowButton : null]}
     >
-      {arrow ? <DirArrow arrow={arrow} color={filled ? '#fff' : t.text} size={44} /> : null}
-      <Text
-        numberOfLines={lines}
-        adjustsFontSizeToFit
-        minimumFontScale={0.7}
-        style={{ color: filled ? '#fff' : t.text, fontWeight: '800', fontSize, textAlign: 'center' }}
-      >
-        {label}
-      </Text>
-    </Pressable>
+      {arrow ? <DirArrow arrow={arrow} color={ink} size={44} /> : null}
+      {icon ? <Icon name={icon} size={26} color="#FFC93C" stroke={2.8} /> : null}
+      {label ? (
+        <Text
+          numberOfLines={lines}
+          adjustsFontSizeToFit
+          minimumFontScale={0.7}
+          style={{ color: ink, fontFamily: fonts.black, fontSize, textAlign: 'center' }}
+        >
+          {label}
+        </Text>
+      ) : null}
+    </Btn>
   );
 }
 
@@ -465,8 +513,8 @@ const styles = StyleSheet.create({
   dot: { width: 10, height: 10, borderRadius: 5 },
   edgeRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', maxWidth: '100%' },
   edgeEnd: { justifyContent: 'flex-end' },
-  statusText: { fontSize: 17, fontWeight: '700' },
-  notice: { fontSize: 14, fontWeight: '700', textAlign: 'center' },
+  statusText: { fontSize: 19, fontFamily: fonts.display },
+  notice: { fontSize: 14, fontFamily: fonts.black, textAlign: 'center' },
   fill: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   stage: { flex: 1, flexDirection: 'row', alignItems: 'stretch', justifyContent: 'center', padding: 12, gap: 8 },
   // Centred across the board's short side, whatever the variant's shape.
@@ -474,11 +522,10 @@ const styles = StyleSheet.create({
   gutter: { width: GUTTER, justifyContent: 'space-between', paddingVertical: 4 },
   gutterEnd: { alignItems: 'stretch' },
   gutterTop: { gap: 10, alignItems: 'center' },
-  badgeEmoji: { fontSize: 26, lineHeight: 32 },
   inHand: { alignItems: 'center', gap: 1 },
-  inHandCount: { color: '#FFFFFF', fontSize: 20, fontWeight: '900', lineHeight: 22, fontVariant: ['tabular-nums'] },
-  inHandSeed: { width: 12, height: 10, borderRadius: 6, backgroundColor: '#F3E2C0' },
-  noticeSmall: { fontSize: 12, fontWeight: '700', textAlign: 'center' },
+  inHandCount: { color: '#2A1846', fontSize: 22, fontFamily: fonts.display, lineHeight: 24 },
+  inHandSeed: { width: 12, height: 10, borderRadius: 6, backgroundColor: '#FFF4E0', borderColor: '#8E713E', borderBottomWidth: 2 },
+  noticeSmall: { fontSize: 12, fontFamily: fonts.black, textAlign: 'center' },
   choiceLayer: {
     position: 'absolute',
     top: 0,
@@ -491,8 +538,8 @@ const styles = StyleSheet.create({
     borderRadius: 18,
   },
   choiceCard: {
-    borderWidth: 2,
-    borderRadius: 16,
+    borderWidth: 3,
+    borderRadius: 22,
     paddingVertical: 14,
     paddingHorizontal: 18,
     gap: 12,
@@ -504,9 +551,8 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 3 },
     elevation: 6,
   },
-  choiceTitle: { fontSize: 15, fontWeight: '700', textAlign: 'center', paddingHorizontal: 22 },
+  choiceTitle: { fontSize: 18, fontFamily: fonts.display, textAlign: 'center', paddingHorizontal: 26 },
   closeBtn: { position: 'absolute', top: 8, right: 10 },
-  closeX: { fontSize: 18, fontWeight: '800' },
   backdrop: {
     position: 'absolute',
     zIndex: 20, // over the raised margin (chat bubble), under the chat panel
@@ -519,19 +565,34 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   cover: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
-  menuCard: { borderWidth: 2, borderRadius: 16, padding: 16, gap: 10, alignItems: 'center', maxHeight: '100%' },
-  menuTitle: { fontSize: 17, fontWeight: '800', textAlign: 'center', maxWidth: MENU_W * 2 + MENU_GAP },
+  resultHead: { alignItems: 'center', marginTop: -4 },
+  resultIcon: {
+    width: 92,
+    height: 92,
+    borderRadius: 46,
+    borderWidth: 4,
+    borderColor: '#5A2E00',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#FFC93C',
+    shadowOpacity: 0.6,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 0 },
+  },
+  ribbon: { marginTop: -12, paddingVertical: 6, paddingHorizontal: 26, borderRadius: 8, borderWidth: 3, borderColor: '#3A0F04', borderBottomWidth: 6 },
+  ribbonText: { fontFamily: fonts.display, fontSize: 32, color: '#FFF4E0', letterSpacing: 2, textShadowColor: 'rgba(0,0,0,0.35)', textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 0 },
+  menuCard: { borderWidth: 3, borderRadius: 22, padding: 16, gap: 10, alignItems: 'center', maxHeight: '100%' },
+  menuTitle: { fontSize: 20, fontFamily: fonts.display, textAlign: 'center', maxWidth: MENU_W * 2 + MENU_GAP },
   menuItems: { flexDirection: 'row', flexWrap: 'wrap', gap: MENU_GAP, width: MENU_W * 2 + MENU_GAP },
   optionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 12, marginTop: 8 },
   // Move choices: the direction is what matters, so the arrow is big and the words small.
-  arrowButton: { height: 88, gap: 4, paddingVertical: 8 },
+  arrowButton: { height: 88, minHeight: 88, gap: 4, paddingVertical: 8 },
   button: {
     height: BUTTON_H,
-    borderWidth: 2,
-    borderRadius: 12,
+    minHeight: BUTTON_H,
     paddingHorizontal: BUTTON_PAD,
-    alignItems: 'center',
-    justifyContent: 'center',
+    flexDirection: 'column',
+    gap: 2,
   },
 });

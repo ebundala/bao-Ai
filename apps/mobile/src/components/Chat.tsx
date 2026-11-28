@@ -4,7 +4,9 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import type { ChatEntry } from '@/online/api';
 import type { Chat } from '@/online/useChat';
 import { StringKey, useT } from '@/i18n';
-import { useTheme } from '@/theme';
+import { fonts, useTheme } from '@/theme';
+import { Btn } from '@/ui/Btn';
+import { Icon } from '@/ui/Icon';
 
 /** What a message says, in the reader's language for ready-made phrases. */
 export function useChatText() {
@@ -24,10 +26,10 @@ export function ChatButton({ chat, size = 44 }: { chat: Chat; size?: number }) {
       hitSlop={6}
       style={({ pressed }) => [
         styles.chatButton,
-        { width: size, height: size, borderRadius: size / 2, backgroundColor: t.card, borderColor: t.border, opacity: pressed ? 0.7 : 1 },
+        { width: size, height: size, borderRadius: size * 0.32, backgroundColor: t.cardHi, borderColor: t.border, opacity: pressed ? 0.7 : 1 },
       ]}
     >
-      <Text style={{ fontSize: size * 0.45 }}>💬</Text>
+      <Icon name="chat" size={size * 0.5} color={t.teal} stroke={2.4} />
       {chat.unread > 0 && (
         <View style={[styles.unread, { backgroundColor: t.capture }]}>
           <Text style={styles.unreadText}>{chat.unread > 9 ? '9+' : chat.unread}</Text>
@@ -49,10 +51,10 @@ export function ChatBubble({ chat, side }: { chat: Chat; side: 'right' | 'below'
       style={[
         styles.bubble,
         side === 'right' ? styles.bubbleRight : styles.bubbleBelow,
-        { backgroundColor: t.card, borderColor: t.north },
+        { backgroundColor: t.text, borderColor: t.north },
       ]}
     >
-      <Text numberOfLines={3} style={[styles.bubbleText, { color: t.text }]}>
+      <Text numberOfLines={3} style={[styles.bubbleText, { color: '#2A1846' }]}>
         {text(chat.bubble)}
       </Text>
     </Pressable>
@@ -80,14 +82,14 @@ export function ChatPanel({ chat, width, height }: { chat: Chat; width: number; 
   return (
     <View style={styles.layer}>
       <Pressable style={styles.cover} onPress={() => chat.setOpen(false)} accessibilityLabel={tr('game.close')} />
-      <View style={[styles.panel, { width, height, backgroundColor: t.card, borderColor: t.border }]}>
+      <View style={[styles.panel, { width, height, backgroundColor: t.cardHi, borderColor: t.teal }]}>
         <View style={styles.header}>
           <Text style={[styles.title, { color: t.text }]}>{tr('chat.title')}</Text>
           <Pressable accessibilityRole="button" onPress={chat.toggleMute} hitSlop={8}>
             <Text style={[styles.mute, { color: t.accent }]}>{tr(chat.muted ? 'chat.unmute' : 'chat.mute')}</Text>
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={tr('game.close')} onPress={() => chat.setOpen(false)} hitSlop={10}>
-            <Text style={[styles.close, { color: t.muted }]}>✕</Text>
+            <Icon name="close" size={22} color={t.muted} stroke={2.8} />
           </Pressable>
         </View>
 
@@ -103,10 +105,10 @@ export function ChatPanel({ chat, width, height }: { chat: Chat; width: number; 
                   style={[
                     styles.msg,
                     mine ? styles.mine : styles.theirs,
-                    mine ? { backgroundColor: t.south } : { backgroundColor: t.bg, borderColor: t.border, borderWidth: 1 },
+                    mine ? { backgroundColor: '#2EC4B6' } : { backgroundColor: '#3A2260' },
                   ]}
                 >
-                  <Text style={[styles.msgText, { color: mine ? '#fff' : t.text }]}>{text(m)}</Text>
+                  <Text style={[styles.msgText, { color: mine ? '#06231F' : t.text }]}>{text(m)}</Text>
                 </View>
               );
             })
@@ -120,9 +122,9 @@ export function ChatPanel({ chat, width, height }: { chat: Chat; width: number; 
               accessibilityRole="button"
               disabled={chat.sending}
               onPress={() => chat.send({ quick: q })}
-              style={({ pressed }) => [styles.chip, { borderColor: t.accent, opacity: pressed || chat.sending ? 0.6 : 1 }]}
+              style={({ pressed }) => [styles.chip, { borderColor: '#2EC4B6', opacity: pressed || chat.sending ? 0.6 : 1 }]}
             >
-              <Text style={[styles.chipText, { color: t.accent }]}>{tr(`chat.quick.${q}` as StringKey)}</Text>
+              <Text style={[styles.chipText, { color: t.teal }]}>{tr(`chat.quick.${q}` as StringKey)}</Text>
             </Pressable>
           ))}
           {CHAT_EMOJI.map((e) => (
@@ -148,19 +150,9 @@ export function ChatPanel({ chat, width, height }: { chat: Chat; width: number; 
             placeholderTextColor={t.muted}
             maxLength={CHAT_MAX_LENGTH}
             returnKeyType="send"
-            style={[styles.input, { color: t.text, borderColor: t.border, backgroundColor: t.bg }]}
+            style={[styles.input, { color: t.text, borderColor: t.border, backgroundColor: t.bgDeep }]}
           />
-          <Pressable
-            accessibilityRole="button"
-            disabled={!draft.trim() || chat.sending}
-            onPress={sendDraft}
-            style={({ pressed }) => [
-              styles.send,
-              { backgroundColor: t.accent, opacity: !draft.trim() || chat.sending ? 0.5 : pressed ? 0.75 : 1 },
-            ]}
-          >
-            <Text style={styles.sendText}>{tr('chat.send')}</Text>
-          </Pressable>
+          <Btn tone="teal" size="sm" label={tr('chat.send')} disabled={!draft.trim() || chat.sending} onPress={sendDraft} />
         </View>
       </View>
     </View>
@@ -180,7 +172,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  unreadText: { color: '#fff', fontSize: 11, fontWeight: '900' },
+  unreadText: { color: '#FFF4E0', fontSize: 11, fontFamily: fonts.black },
   bubble: {
     position: 'absolute',
     zIndex: 20,
@@ -198,7 +190,7 @@ const styles = StyleSheet.create({
   },
   bubbleRight: { left: '100%', top: 0, marginLeft: 8, borderTopLeftRadius: 4 },
   bubbleBelow: { top: '100%', right: 0, marginTop: 6, borderTopRightRadius: 4 },
-  bubbleText: { fontSize: 14, fontWeight: '700' },
+  bubbleText: { fontSize: 14, fontFamily: fonts.black },
   layer: {
     position: 'absolute',
     top: 0,
@@ -211,27 +203,24 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.4)',
   },
   cover: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
-  panel: { borderWidth: 2, borderRadius: 16, padding: 12, gap: 8, maxHeight: '100%' },
+  panel: { borderWidth: 3, borderRadius: 24, padding: 12, gap: 8, maxHeight: '100%' },
   header: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  title: { flex: 1, fontSize: 17, fontWeight: '800' },
-  mute: { fontSize: 13, fontWeight: '800' },
-  close: { fontSize: 18, fontWeight: '800' },
+  title: { flex: 1, fontSize: 22, fontFamily: fonts.display },
+  mute: { fontSize: 13, fontFamily: fonts.black },
   list: { flexGrow: 1, flexShrink: 1, minHeight: 60 },
   listContent: { gap: 6, paddingVertical: 4 },
-  empty: { fontSize: 14, textAlign: 'center', paddingVertical: 12 },
+  empty: { fontSize: 14, fontFamily: fonts.bold, textAlign: 'center', paddingVertical: 12 },
   msg: { maxWidth: '80%', borderRadius: 14, paddingVertical: 7, paddingHorizontal: 11 },
   mine: { alignSelf: 'flex-end', borderBottomRightRadius: 4 },
   theirs: { alignSelf: 'flex-start', borderBottomLeftRadius: 4 },
-  msgText: { fontSize: 15 },
+  msgText: { fontSize: 15, fontFamily: fonts.bold },
   chipRow: { flexGrow: 0 },
   chips: { gap: 8, alignItems: 'center' },
   chip: { borderWidth: 2, borderRadius: 999, paddingVertical: 6, paddingHorizontal: 12 },
-  chipText: { fontSize: 14, fontWeight: '800' },
+  chipText: { fontSize: 14, fontFamily: fonts.black },
   emoji: { paddingHorizontal: 2 },
   emojiText: { fontSize: 24 },
-  error: { fontSize: 13, fontWeight: '700' },
+  error: { fontSize: 13, fontFamily: fonts.black },
   inputRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
-  input: { flex: 1, borderWidth: 2, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, fontSize: 15, minHeight: 44 },
-  send: { borderRadius: 12, paddingHorizontal: 16, minHeight: 44, justifyContent: 'center' },
-  sendText: { color: '#fff', fontWeight: '800', fontSize: 15 },
+  input: { flex: 1, borderWidth: 2, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8, fontSize: 15, fontFamily: fonts.bold, minHeight: 48 },
 });

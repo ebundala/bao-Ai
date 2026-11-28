@@ -2,7 +2,8 @@ import { memo, useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import { useBoardColors } from '@/online/account';
-import { useTheme } from '@/theme';
+import { fonts, useTheme } from '@/theme';
+import { shade } from '@/ui/color';
 
 interface Props {
   count: number;
@@ -46,12 +47,15 @@ function PitView({ count, size, legal, selected, active, captured, square, label
           anim,
           {
             borderRadius: square ? size * 0.18 : size / 2,
-            backgroundColor: b.pit,
+            backgroundColor: shade(b.pit, -0.4),
             borderColor: ring,
             borderWidth: legal || selected || active || captured ? 3 : 2,
           },
+          (legal || selected || captured) && { shadowColor: ring, shadowOpacity: 0.9, shadowRadius: selected ? 10 : 6, shadowOffset: { width: 0, height: 0 } },
         ]}
       >
+        {/* The floor of the hollow, lit from above; the darker rim around it is the far wall. */}
+        <View pointerEvents="none" style={[styles.floor, { borderRadius: square ? size * 0.12 : size / 2, backgroundColor: shade(b.pit, 0.1) }]} />
         <SeedDots count={count} size={size} />
         {count > 0 && (
           <Text style={[styles.count, { color: b.seed, fontSize: Math.max(10, size / 5) }]}>{count}</Text>
@@ -78,24 +82,28 @@ export function SeedDots({ count, size, max = MAX_DOTS, width }: { count: number
             borderRadius: dot / 2,
             backgroundColor: b.seed,
             borderColor: b.seedShade,
-            borderWidth: StyleSheet.hairlineWidth,
+            borderBottomWidth: Math.max(1, dot * 0.22),
+            borderRightWidth: Math.max(0.5, dot * 0.12),
           }}
-        />
+        >
+          {/* A polished glint. */}
+          <View style={{ position: 'absolute', top: dot * 0.14, left: dot * 0.18, width: dot * 0.34, height: dot * 0.3, borderRadius: dot, backgroundColor: 'rgba(255,255,255,0.75)' }} />
+        </View>
       ))}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  pit: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  pit: { flex: 1, alignItems: 'center', justifyContent: 'center', overflow: 'visible' },
+  floor: { position: 'absolute', top: '20%', left: '9%', right: '9%', bottom: '5%' },
   dots: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
   // A dark shadow keeps the number readable over a full pit.
   count: {
     position: 'absolute',
     bottom: 2,
     right: 6,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
+    fontFamily: fonts.display,
     textShadowColor: 'rgba(0,0,0,0.9)',
     textShadowRadius: 3,
     textShadowOffset: { width: 0, height: 0 },
