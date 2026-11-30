@@ -6,6 +6,9 @@ import { VARIANTS } from '@/game/variants';
 import { LangSetting, useI18n } from '@/i18n';
 import { analyticsAvailable, analyticsEnabled, setAnalyticsEnabled, track } from '@/monitoring/analytics';
 import { useAccount } from '@/online/account';
+import { googleAvailable, linkGoogle, signOutAccount, switchToGoogle } from '@/online/link';
+import { connectPlayGames, playGamesAvailable } from '@/online/playGames';
+import { confirm } from '@/ui/confirm';
 import { challengeFriend, claimDailyBonus, errorText, removeFriend, setName, watchFriends } from '@/online/api';
 import { fonts, useTheme } from '@/theme';
 import { Body, Btn, Chip, field, Heading, Icon, Label, Panel, Screen } from '@/ui';
@@ -16,7 +19,7 @@ export default function ProfileScreen() {
   const t = useTheme();
   const { coins: stakeCoins } = useStake();
   const { t: tr, setting, setLanguage } = useI18n();
-  const { uid, profile, wallet, online } = useAccount();
+  const { uid, profile, wallet, online, auth, setPlayGames } = useAccount();
   const [stats, setStats] = useState(analyticsEnabled);
   const [name, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
@@ -86,6 +89,39 @@ export default function ProfileScreen() {
     }
   };
 
+  // Link Google to this guest account; if that Google account already has Bao progress, offer
+  // to switch to it (that's also how a player gets their account back on a new phone).
+  const google = () =>
+    run(async () => {
+      if (!googleAvailable) return tr('account.unavailable');
+      const res = await linkGoogle();
+      if (res.kind === 'cancelled') return null;
+      if (res.kind === 'linked') return tr('account.linkedDone');
+      const ok = await confirm(tr('account.takenTitle'), tr('account.takenBody'), tr('account.switch'), tr('account.cancel'));
+      if (!ok) return null;
+      await switchToGoogle(res.credential);
+      return tr('account.switched');
+    });
+
+  // Android: connect Play Games (asks before switching to an account it already belongs to).
+  const playGames = () =>
+    run(async () => {
+      const ask = () => confirm(tr('account.takenTitle'), tr('account.takenBody'), tr('account.switch'), tr('account.cancel'));
+      const res = await connectPlayGames(true, ask);
+      if (res === 'linked' || res === 'switched') setPlayGames(true);
+      if (res === 'linked') return tr('account.playGamesDone');
+      if (res === 'switched') return tr('account.switched');
+      if (res === 'signed-out') return tr('account.playGamesOff');
+      return null;
+    });
+
+  const leave = () =>
+    run(async () => {
+      const ok = await confirm(tr('account.signOut'), tr('account.signOutBody'), tr('account.signOut'), tr('account.cancel'));
+      if (ok) await signOutAccount();
+      return null;
+    });
+
   const save = () =>
     run(async () => {
       setSaving(true);
@@ -150,6 +186,29 @@ export default function ProfileScreen() {
           }
         />
       </Panel>
+
+      {online && auth && (
+        <Panel>
+          <Heading>{tr('account.title')}</Heading>
+          {auth.anonymous ? (
+            <>
+              <Body muted>{tr('account.guest')}</Body>
+              <Btn tone="blue" size="md" icon="globe" label={tr('account.google')} onPress={google} />
+            </>
+          ) : (
+            <>
+              <Body>{tr('account.linked', { email: auth.email ?? 'Google' })}</Body>
+              <Btn tone="ghost" size="sm" label={tr('account.signOut')} onPress={leave} />
+            </>
+          )}
+          {playGamesAvailable &&
+            (auth.playGames ? (
+              <Body muted>{tr('account.playGamesOn')}</Body>
+            ) : (
+              <Btn tone="green" size="md" icon="play" label={tr('account.playGames')} onPress={playGames} />
+            ))}
+        </Panel>
+      )}
 
       {message && <Text style={[styles.message, { color: t.teal }]} accessibilityLiveRegion="polite">{message}</Text>}
 

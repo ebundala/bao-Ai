@@ -242,6 +242,25 @@ export const en = {
   'leader.games': '{n} games',
   'leader.row': 'Rank {rank}, {name}, rating {rating}',
 
+  // Account (Google sign-in)
+  'account.title': 'Account',
+  'account.guest': 'You’re playing as a guest. Link a Google account to keep your coins, boards and ratings if you change phones.',
+  'account.google': 'Continue with Google',
+  'account.linked': 'Signed in with Google as {email}',
+  'account.linkedDone': 'Google account linked. Your progress is safe.',
+  'account.takenTitle': 'This Google account already has Bao progress',
+  'account.takenBody': 'Switch to it? The coins, boards and ratings on this guest account will be left behind.',
+  'account.switch': 'Switch',
+  'account.cancel': 'Cancel',
+  'account.switched': 'Welcome back! Your Google account’s progress is loaded.',
+  'account.signOut': 'Sign out',
+  'account.signOutBody': 'You’ll play as a new guest until you sign in with Google again.',
+  'account.unavailable': 'Google sign-in isn’t set up in this build.',
+  'account.playGames': 'Connect Play Games',
+  'account.playGamesOn': 'Play Games connected',
+  'account.playGamesDone': 'Play Games connected. Your progress follows you to any Android phone.',
+  'account.playGamesOff': 'You’re not signed in to Play Games.',
+
   // Shop
   'shop.title': 'Boards',
   'shop.have': 'You have {n} coins',

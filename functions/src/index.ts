@@ -1,9 +1,11 @@
 import { initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, Transaction } from 'firebase-admin/firestore';
 import { timingSafeEqual } from 'node:crypto';
-import { defineSecret } from 'firebase-functions/params';
+import { defineSecret, defineString } from 'firebase-functions/params';
 import { CallableRequest, HttpsError, onCall, onRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { PgsLink, pgsDecision, playerFromAuthCode } from './playGames';
 import {
   applySubmittedMove,
   checkJoin,
@@ -847,5 +849,34 @@ export const refreshPro = onCall({ region: REGION, secrets: [revenuecatSecretKey
       tx.set(walletRef(uid), wallet);
       return { proUntil };
     });
+  }),
+);
+
+// ——— Play Games ———
+
+/** The OAuth web client the app requests Play Games server auth codes for, and its secret. */
+const googleWebClientId = defineString('GOOGLE_WEB_CLIENT_ID', { default: '' });
+const googleWebClientSecret = defineSecret('GOOGLE_WEB_CLIENT_SECRET');
+
+/**
+ * Links the signed-in player's Play Games account to their Bao account, or, when that Play
+ * Games account already belongs to another Bao account (a new phone), returns a custom token
+ * to sign in as it.
+ */
+export const playGamesSignIn = onCall({ region: REGION, secrets: [googleWebClientSecret] }, (req) =>
+  guard(async () => {
+    const uid = uidOf(req);
+    const clientId = googleWebClientId.value();
+    if (!clientId) throw new HttpsError('failed-precondition', 'Play Games sign-in isn’t set up');
+    const { playerId } = await playerFromAuthCode((req.data ?? {}).code, clientId, googleWebClientSecret.value());
+    const ref = db.collection('pgsPlayers').doc(playerId);
+    const decision = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const d = pgsDecision(snap.exists ? (snap.data() as PgsLink) : null, uid);
+      if (d.kind === 'link') tx.set(ref, { uid, linkedAt: Date.now() } satisfies PgsLink);
+      return d;
+    });
+    if (decision.kind !== 'switch') return { linked: true as const };
+    return { linked: false as const, token: await getAuth().createCustomToken(decision.uid) };
   }),
 );

@@ -4,7 +4,17 @@ import { BOARD_COLORS, BoardColors } from '@/game/themes';
 import { watchProfile, watchWallet } from './api';
 import { identify } from '@/monitoring/analytics';
 import { setCrashUser } from '@/monitoring/sentry';
-import { ensureSignedIn } from './firebase';
+import { onIdTokenChanged } from 'firebase/auth';
+import { ensureSignedIn, firebase } from './firebase';
+import { connectPlayGames, isFreshGuest, playGamesAvailable } from './playGames';
+
+/** Who's signed in: a guest (anonymous) or a player with a linked Google account. */
+export interface AuthInfo {
+  anonymous: boolean;
+  email: string | null;
+  /** Play Games is connected to this account (Android). */
+  playGames: boolean;
+}
 
 interface Account {
   uid: string | null;
@@ -14,9 +24,12 @@ interface Account {
   walletLoaded: boolean;
   /** False when the game server can't be reached (local play still works). */
   online: boolean;
+  auth: AuthInfo | null;
+  /** Call after connecting Play Games from the profile. */
+  setPlayGames: (on: boolean) => void;
 }
 
-const AccountContext = createContext<Account>({ uid: null, profile: null, wallet: null, walletLoaded: false, online: false });
+const AccountContext = createContext<Account>({ uid: null, profile: null, wallet: null, walletLoaded: false, online: false, auth: null, setPlayGames: () => {} });
 
 /** Signs in anonymously in the background and keeps the player's profile and wallet live. */
 export function AccountProvider({ children }: { children: ReactNode }) {
@@ -25,18 +38,48 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [walletLoaded, setWalletLoaded] = useState(false);
+  const [auth, setAuth] = useState<AuthInfo | null>(null);
+  const [playGames, setPlayGames] = useState(false);
 
+  // Follow the signed-in user: the first (anonymous) sign-in, linking Google (a fresh token),
+  // switching to an existing Google account (a new uid) and signing out (a new guest).
   useEffect(() => {
+    let unsubscribe = () => {};
+    let current: string | null = null;
     ensureSignedIn().then(
-      (id) => {
-        setUid(id);
+      () => {
         setOnline(true);
-        identify(id);
-        setCrashUser(id);
+        unsubscribe = onIdTokenChanged(firebase().auth, (user) => {
+          if (!user) {
+            // Signed out: carry on as a new guest.
+            ensureSignedIn().catch(() => setOnline(false));
+            return;
+          }
+          if (current !== user.uid) {
+            current = user.uid;
+            setUid(user.uid);
+            setWalletLoaded(false);
+            identify(user.uid);
+            setCrashUser(user.uid);
+          }
+          const google = user.providerData.find((p) => p.providerId === 'google.com');
+          setAuth({ anonymous: !google, email: google?.email ?? user.email ?? null, playGames: false });
+        });
       },
       () => setOnline(false),
     );
+    return () => unsubscribe();
   }, []);
+
+  // Android: Play Games signs players in by itself; link it quietly at launch. On a new phone
+  // (a fresh guest) this switches straight to the player's existing account.
+  useEffect(() => {
+    if (!online || !playGamesAvailable) return;
+    connectPlayGames(false, isFreshGuest).then(
+      (r) => setPlayGames(r === 'linked' || r === 'switched'),
+      () => {},
+    );
+  }, [online]);
 
   useEffect(() => {
     if (!uid) return;
@@ -51,7 +94,15 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     };
   }, [uid]);
 
-  return <AccountContext.Provider value={{ uid, profile, wallet, walletLoaded, online }}>{children}</AccountContext.Provider>;
+  return <AccountContext.Provider value={{
+        uid,
+        profile,
+        wallet,
+        walletLoaded,
+        online,
+        auth: auth && { ...auth, playGames },
+        setPlayGames,
+      }}>{children}</AccountContext.Provider>;
 }
 
 export const useAccount = () => useContext(AccountContext);

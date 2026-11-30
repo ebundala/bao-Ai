@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.playgames'
+version = '0.1.0'
+
+android {
+  namespace "expo.modules.playgames"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+}
+
+dependencies {
+  // Play Games Services v2: automatic sign-in and server-side access.
+  implementation "com.google.android.gms:play-services-games-v2:20.1.2"
+}

@@ -29,6 +29,8 @@ export const claimDailyBonus = call<Record<string, never>, { coins: number; rewa
 export const claimAdReward = call<Record<string, never>, { coins: number; reward: number; left: number; refillsLeft: number }>(
   'claimAdReward',
 );
+/** Links Play Games to this account, or returns a token for the account it already belongs to. */
+export const playGamesSignIn = call<{ code: string }, { linked: true } | { linked: false; token: string }>('playGamesSignIn');
 export const refreshPro = call<Record<string, never>, { proUntil: number | null }>('refreshPro');
 export const buyTheme = call<{ theme: ThemeId }, { coins: number; equipped: ThemeId }>('buyTheme');
 export const equipTheme = call<{ theme: ThemeId }, { equipped: ThemeId }>('equipTheme');
