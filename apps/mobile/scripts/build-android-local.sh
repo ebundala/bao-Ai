@@ -15,9 +15,9 @@ mem="${BUILD_MEM:-5G}"
 cpus="${BUILD_CPUS:-0-3}"
 
 if [[ "$profile" == "production" ]]; then
-  out="dist/bao-production.aab"
+  out="builds/bao-production.aab"
 else
-  out="dist/bao-$profile.apk"
+  out="builds/bao-$profile.apk"
   # Phones are arm64; skipping the other 3 ABIs cuts native compile time and memory ~4x.
   export ORG_GRADLE_PROJECT_reactNativeArchitectures="${ARCHS:-arm64-v8a}"
 fi

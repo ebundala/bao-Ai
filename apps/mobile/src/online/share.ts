@@ -1,13 +1,23 @@
 import * as Clipboard from 'expo-clipboard';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as Linking from 'expo-linking';
 import { Platform, Share } from 'react-native';
 import { t } from '@/i18n';
 
-/** Link that opens the join screen: https on web, bao:// (or exp:// in Expo Go) on phones. */
+/**
+ * The web app's address. Invite links use it because messaging apps only make https links
+ * tappable: the app claims /join/* on this domain (Android App Links and iOS Universal Links,
+ * see app.json and public/.well-known), so the link opens the app when it's installed and the
+ * web app otherwise.
+ */
+const WEB_URL = (process.env.EXPO_PUBLIC_WEB_URL || 'https://bao-mancala.web.app').replace(/\/$/, '');
+
+/** Link that opens the join screen (in the app if installed, else the web app). */
 export function joinLink(code: string): string {
   if (Platform.OS === 'web' && typeof window !== 'undefined') return `${window.location.origin}/join/${code}`;
-  const web = process.env.EXPO_PUBLIC_WEB_URL;
-  return web ? `${web.replace(/\/$/, '')}/join/${code}` : Linking.createURL(`/join/${code}`);
+  // Expo Go can't claim https links: use its own scheme while developing there.
+  if (Constants.executionEnvironment === ExecutionEnvironment.StoreClient) return Linking.createURL(`/join/${code}`);
+  return `${WEB_URL}/join/${code}`;
 }
 
 export function inviteMessage(code: string, gameTitle: string): string {

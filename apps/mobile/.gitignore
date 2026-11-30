@@ -40,3 +40,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Local EAS build output (APK/AAB); kept out of dist/, which Firebase Hosting publishes
+/builds/

@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.ebundala.bao",
+      "sha256_cert_fingerprints": [
+        "2E:65:1A:6F:1C:0E:8B:33:26:FC:54:98:32:37:B7:C6:38:60:87:E0:83:33:B3:54:B6:FE:98:C1:AC:02:D2:83"
+      ]
+    }
+  }
+]
