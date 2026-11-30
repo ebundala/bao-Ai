@@ -40,7 +40,7 @@ export const guideEn: Guide = {
         heading: 'Ratings, coins and boards',
         points: [
           'Every online game changes your rating. Beating a stronger player earns more points.',
-          'You earn coins online: 20 for a win, 10 for a draw, 5 for a loss, plus a daily bonus in Profile.',
+          'Play online at a table of 10, 50, 200 or 1000 coins: the winner takes both stakes less a 10% house cut, and a draw refunds both. Collect the daily bonus in Profile: it grows each day you come back.',
           'Spend coins on new boards in the Boards shop.',
           'Bao Pro removes the ads between games and unlocks every board.',
         ],

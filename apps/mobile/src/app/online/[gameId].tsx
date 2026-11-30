@@ -1,4 +1,4 @@
-import type { Player } from '@bao/engine';
+import { winnings, type Player } from '@bao/engine';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
@@ -89,12 +89,12 @@ export default function OnlineGameScreen() {
           : why
             ? tr('game.youLostReason', { reason: why })
             : tr('game.youLost');
-    // Winner takes the pot; a draw hands the stakes back.
+    // Winner takes the pot less the house cut; a draw hands the stakes back.
     if (game.stake) {
       const pot =
         game.winner === 'draw'
           ? tr('game.potBack')
-          : tr(game.winner === seat ? 'game.potWon' : 'game.potLost', { n: game.winner === seat ? 2 * game.stake : game.stake });
+          : tr(game.winner === seat ? 'game.potWon' : 'game.potLost', { n: game.winner === seat ? winnings(game.stake) : game.stake });
       status = `${status} · ${pot}`;
     }
   } else if (g.animating) {
@@ -125,6 +125,7 @@ export default function OnlineGameScreen() {
           friendNote ??
           (game.status === 'finished' && theyAsked && !iAsked ? tr('game.wantsRematch') : g.animating ? null : g.notice)
         }
+        showLeave={game.status === 'active'}
         toolbar={
           game.status === 'active' ? (
             <>

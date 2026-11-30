@@ -170,8 +170,9 @@ export function normalizeCode(raw: unknown): string {
   return code;
 }
 
-export function newInvite(code: string, variant: VariantId, host: string, now: number): Invite {
-  return { code, variant, host, createdAt: now, expiresAt: now + INVITE_TTL_MS, gameId: null };
+/** A private game; `stake` is what each player puts in (0 for league matches). */
+export function newInvite(code: string, variant: VariantId, host: string, now: number, stake: number): Invite {
+  return { code, variant, host, createdAt: now, expiresAt: now + INVITE_TTL_MS, gameId: null, stake };
 }
 
 /** Is this code free to (re)use? Expired, unused invites can be replaced. */

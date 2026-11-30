@@ -1,6 +1,7 @@
-import { isProActive } from '@bao/engine';
+import { AD_REWARD, isProActive } from '@bao/engine';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { t } from '@/i18n';
+import { track } from '@/monitoring/analytics';
 import { useAccount } from '@/online/account';
 import { claimAdReward, refreshPro } from '@/online/api';
 import { initAds, maybeShowInterstitial, showRewarded } from './ads';
@@ -109,8 +110,11 @@ export function MonetizeProvider({ children }: { children: ReactNode }) {
 
   const watchAdForCoins = useCallback(async () => {
     if (!(await showRewarded())) return t('shop.adClosed');
-    const { coins, left } = await claimAdReward({});
-    return t('shop.adReward', { coins, left });
+    const { coins, reward, left, refillsLeft } = await claimAdReward({});
+    // A broke player's ad is a refill (shown as such); otherwise a regular reward.
+    const refill = reward > AD_REWARD;
+    track('ad reward', { reward, refill, left, refillsLeft });
+    return refill ? t('shop.refillReward', { reward, coins }) : t('shop.adReward', { reward, coins, left });
   }, []);
 
   const buyCoins = useCallback(async (item: StoreItem) => {

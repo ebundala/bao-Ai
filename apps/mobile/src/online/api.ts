@@ -8,24 +8,27 @@ const call = <Req, Res>(name: string) => (data: Req) =>
   httpsCallable<Req, Res>(firebase().fns, name)(data).then((r) => r.data);
 
 export const joinQueue = call<
-  { variant: VariantId },
+  { variant: VariantId; stake: number },
   { waiting: true; since: number } | { waiting: false; gameId: string }
 >('joinQueue');
-export const leaveQueue = call<{ variant: VariantId }, { ok: true }>('leaveQueue');
+export const leaveQueue = call<{ variant: VariantId; stake: number }, { ok: true }>('leaveQueue');
 export const submitMove = call<{ gameId: string; move: Move; expectedSeq: number }, { seq: number; status: string }>(
   'submitMove',
 );
 export const resign = call<{ gameId: string }, { seq: number }>('resign');
 export const claimTimeout = call<{ gameId: string }, { seq: number }>('claimTimeout');
-export const createInvite = call<{ variant: VariantId }, { code: string; expiresAt: number }>('createInvite');
+export const createInvite = call<{ variant: VariantId; stake: number }, { code: string; expiresAt: number }>('createInvite');
 export const joinInvite = call<{ code: string }, { gameId: string }>('joinInvite');
 export const cancelInvite = call<{ code: string }, { ok: true }>('cancelInvite');
 export const requestRematch = call<{ gameId: string }, { gameId: string | null }>('requestRematch');
 export const registerPushToken = call<{ token: string }, { ok: true }>('registerPushToken');
 
 export const setName = call<{ name: string }, { name: string }>('setName');
-export const claimDailyBonus = call<Record<string, never>, { coins: number }>('claimDailyBonus');
-export const claimAdReward = call<Record<string, never>, { coins: number; left: number }>('claimAdReward');
+export const claimDailyBonus = call<Record<string, never>, { coins: number; reward: number; streak: number }>('claimDailyBonus');
+/** A regular ad reward, or a refill when the player couldn't afford the lowest table. */
+export const claimAdReward = call<Record<string, never>, { coins: number; reward: number; left: number; refillsLeft: number }>(
+  'claimAdReward',
+);
 export const refreshPro = call<Record<string, never>, { proUntil: number | null }>('refreshPro');
 export const buyTheme = call<{ theme: ThemeId }, { coins: number; equipped: ThemeId }>('buyTheme');
 export const equipTheme = call<{ theme: ThemeId }, { equipped: ThemeId }>('equipTheme');

@@ -3,6 +3,8 @@ import { baoBoard, GameState, Move, Player, Variant } from '@bao/engine';
 import * as Haptics from 'expo-haptics';
 import { createContext, ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { router, Stack } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { boardDimensions, pitSizeFor } from '@/game/boardLayout';
 import { useBoardSizing } from '@/game/useBoardSizing';
 import type { Frame } from '@/game/playback';
@@ -54,6 +56,11 @@ interface Props {
   clock?: number | null;
   /** Online: chat with the opponent. */
   chat?: Chat | null;
+  /**
+   * The turned (full-screen) game's menu offers a way out, since it has no header.
+   * Off when the toolbar already has one (a finished online game's Home).
+   */
+  showLeave?: boolean;
 }
 
 /** Turned: width of the margins either side of the board (names; status and menu button). */
@@ -88,7 +95,7 @@ function labelFont(label: string, width: number): { fontSize: number; lines: num
 }
 
 export function GameView(props: Props) {
-  const { info, variant, state, frame, legalMoves, onPlay, bottom, name, detail, bot, botLevel, localPair, status, notice, toolbar, over, clock, chat } = props;
+  const { info, variant, state, frame, legalMoves, onPlay, bottom, name, detail, bot, botLevel, localPair, status, notice, toolbar, over, clock, chat, showLeave = true } = props;
   const t = useTheme();
   const tr = useT();
   const [selected, setSelected] = useState<number | null>(null);
@@ -115,8 +122,9 @@ export function GameView(props: Props) {
     if (over && state.winner === bottom) playSound('win');
   }, [over]); // eslint-disable-line react-hooks/exhaustive-deps
   // Tall phone screens turn the whole game 90°, to be played with the phone held sideways.
-  const { turned, size: fittedSize } = useBoardSizing(info);
+  const { turned, rotate, size: fittedSize } = useBoardSizing(info);
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const top: Player = bottom === 0 ? 1 : 0;
   const color = (p: Player) => (p === 0 ? t.south : t.north);
 
@@ -354,20 +362,27 @@ export function GameView(props: Props) {
     );
   }
 
-  // Turned: lay out like a landscape screen, then rotate it all 90°. The board takes the
+  // Turned: lay out like a landscape screen. On a phone the screen itself turns to landscape
+  // (so the keyboard, status bar and dialogs line up with the board); where it can't, the
+  // layout is rotated 90° inside the portrait window instead. The board takes the
   // full height; names sit in the left margin, the status and menu button in the right one.
   // Move choices float over the opponent's half and the menu is a popup, so nothing else
   // takes room from the board. The stage is the measured area with width and height swapped.
-  const stageW = area ? area.height : 0;
-  const stageH = area ? area.width : 0;
+  // The game is full screen (no header or status bar), so the area runs under the gesture bar
+  // and display cut-out: keep the stage inside the safe area so nothing ends up off screen.
+  const inset = rotate ? { top: 0, left: 0, right: 0, bottom: 0 } : insets;
+  const stageW = area ? (rotate ? area.height : area.width - inset.left - inset.right) : 0;
+  const stageH = area ? (rotate ? area.width : area.height - inset.top - inset.bottom) : 0;
   const pitSize = pitSizeFor(info, stageW - 2 * GUTTER - 2 * 12 - 2 * 8, stageH - 24 - 12);
   const podSize = Math.min(pitSize, GUTTER - 14);
   const close = () => setMenuOpen(false);
   return (
     <View style={styles.fill} onLayout={(e) => setArea(e.nativeEvent.layout)}>
+      <Stack.Screen options={{ orientation: 'landscape', headerShown: false, statusBarHidden: true }} />
       <Backdrop sky="board" />
       {area && (
-        <Turned width={stageW} height={stageH}>
+        <View style={rotate ? undefined : [styles.safeStage, { top: inset.top, left: inset.left, width: stageW, height: stageH }]}>
+        <Turned width={stageW} height={stageH} rotate={rotate}>
           <View style={styles.stage}>
             {/* Left margin: the opponent and, at their right hand, their store; the menu. */}
             <View style={[styles.gutter, styles.above]}>
@@ -408,6 +423,12 @@ export function GameView(props: Props) {
                       <View style={styles.menuItems}>
                         {toolbar}
                         {soundButton}
+                        {showLeave && (
+                          <GameButton
+                            label={tr('game.leave')}
+                            onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+                          />
+                        )}
                         <GameButton label={tr('game.close')} onPress={close} />
                       </View>
                     </CloseMenu.Provider>
@@ -418,6 +439,7 @@ export function GameView(props: Props) {
             {chat?.open && <ChatPanel chat={chat} width={Math.min(460, stageW - 40)} height={stageH - 24} />}
           </View>
         </Turned>
+        </View>
       )}
     </View>
   );
@@ -516,6 +538,7 @@ const styles = StyleSheet.create({
   statusText: { fontSize: 19, fontFamily: fonts.display },
   notice: { fontSize: 14, fontFamily: fonts.black, textAlign: 'center' },
   fill: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  safeStage: { position: 'absolute' },
   stage: { flex: 1, flexDirection: 'row', alignItems: 'stretch', justifyContent: 'center', padding: 12, gap: 8 },
   // Centred across the board's short side, whatever the variant's shape.
   boardWrap: { alignSelf: 'center' },

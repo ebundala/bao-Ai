@@ -109,13 +109,15 @@ describe('online play', () => {
     await ann.call('setName', { name: '  Ann   Juma ' });
     expect(await errorCode(ben.call('setName', { name: '<b>' }))).toBe('functions/invalid-argument');
 
+    expect(await errorCode(ann.call('joinQueue', { variant: 'oware', stake: 7 }))).toBe('functions/invalid-argument');
+    expect(await errorCode(ann.call('joinQueue', { variant: 'oware', stake: 200 }))).toBe('functions/failed-precondition');
     await ann.call('joinQueue', { variant: 'oware' });
     const { gameId } = await ben.call<{ gameId: string }>('joinQueue', { variant: 'oware' });
     const g = (await getDoc(doc(ann.db, 'games', gameId))).data() as OnlineGame;
     const annSeat = g.players.indexOf(ann.uid);
-    // Both put their stake in when the game starts.
-    expect(g.stake).toBe(5);
-    expect((await getDoc(doc(ben.db, 'wallets', ben.uid))).data()?.coins).toBe(45);
+    // Both put their stake in when the game starts (the lowest table by default).
+    expect(g.stake).toBe(10);
+    expect((await getDoc(doc(ben.db, 'wallets', ben.uid))).data()?.coins).toBe(90);
     expect(g.names?.[annSeat]).toBe('Ann Juma');
     expect(g.ratings).toEqual([1200, 1200]);
 
@@ -126,17 +128,17 @@ describe('online play', () => {
     const annProfile = (await getDoc(doc(ben.db, 'profiles', ann.uid))).data();
     expect(annProfile?.ratings.oware).toBe(1216);
     expect(annProfile?.stats.oware).toEqual({ played: 1, won: 1, drawn: 0 });
-    // Winner takes all: 50 to start, 5 in, 10 back.
-    expect((await getDoc(doc(ann.db, 'wallets', ann.uid))).data()?.coins).toBe(55);
-    expect((await getDoc(doc(ben.db, 'wallets', ben.uid))).data()?.coins).toBe(45);
+    // Winner takes the pot less the 10% cut: 100 to start, 10 in, 18 back.
+    expect((await getDoc(doc(ann.db, 'wallets', ann.uid))).data()?.coins).toBe(108);
+    expect((await getDoc(doc(ben.db, 'wallets', ben.uid))).data()?.coins).toBe(90);
     expect(await errorCode(getDoc(doc(ben.db, 'wallets', ann.uid)))).toBe('permission-denied');
 
     // Leaderboard query works on the public profiles.
     const top = await getDocs(query(collection(ben.db, 'profiles'), orderBy('ratings.oware', 'desc'), limit(10)));
     expect(top.docs[0]?.id).toBe(ann.uid);
 
-    // Daily bonus once; shop checks the balance.
-    expect(await ann.call('claimDailyBonus', {})).toEqual({ coins: 105 });
+    // Daily bonus once (day 1 of the streak); shop checks the balance.
+    expect(await ann.call('claimDailyBonus', {})).toEqual({ coins: 128, reward: 20, streak: 1 });
     expect(await errorCode(ann.call('claimDailyBonus', {}))).toBe('functions/failed-precondition');
     expect(await errorCode(ann.call('buyTheme', { theme: 'savanna' }))).toBe('functions/failed-precondition');
     expect(await ann.call('equipTheme', { theme: 'classic' })).toEqual({ equipped: 'classic' });
@@ -156,7 +158,7 @@ describe('online play', () => {
 
   it('pays capped ad rewards and credits coin packs from RevenueCat exactly once', async () => {
     const dee = await player('dee');
-    expect(await dee.call('claimAdReward', {})).toEqual({ coins: 75, left: 4 });
+    expect(await dee.call('claimAdReward', {})).toEqual({ coins: 120, reward: 20, left: 2, refillsLeft: 3 });
 
     const secret = readFileSync(new URL('../../.secret.local', import.meta.url), 'utf8').match(/REVENUECAT_WEBHOOK_AUTH=(.*)/)![1]!.trim();
     const url = 'http://127.0.0.1:5001/demo-bao/europe-west1/revenuecatWebhook';
@@ -170,12 +172,12 @@ describe('online play', () => {
     const coins = async () => (await getDoc(doc(dee.db, 'wallets', dee.uid))).data()?.coins;
 
     expect(await post('wrong', buy)).toBe(401);
-    expect(await coins()).toBe(75);
+    expect(await coins()).toBe(120);
     expect(await post(secret, buy)).toBe(200);
     expect(await post(secret, buy)).toBe(200); // retried delivery
-    expect(await coins()).toBe(575);
+    expect(await coins()).toBe(620);
     expect(await post(secret, { ...buy, id: 'evt-2', type: 'CANCELLATION' })).toBe(200);
-    expect(await coins()).toBe(75);
+    expect(await coins()).toBe(120);
     expect(await post(secret, { nonsense: true })).toBe(400);
   });
 

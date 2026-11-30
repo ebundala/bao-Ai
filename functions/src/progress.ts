@@ -2,10 +2,13 @@ import {
   AD_REWARD,
   AD_REWARDS_PER_DAY,
   COIN_PACKS,
-  DAILY_BONUS,
+  dailyReward,
   isProActive,
+  MIN_STAKE,
   PRO_ENTITLEMENT,
   PRO_LIFETIME,
+  REFILL_REWARD,
+  REFILLS_PER_DAY,
   isThemeId,
   OnlineGame,
   Player,
@@ -15,6 +18,7 @@ import {
   THEMES,
   VariantId,
   Wallet,
+  winnings,
 } from '@bao/engine';
 import { GameError } from './logic';
 
@@ -66,9 +70,9 @@ export function settleGame(game: OnlineGame, profiles: [Profile, Profile]): Resu
       },
     };
   };
-  // Winner takes the pot (both stakes); a draw hands each stake back.
+  // Winner takes the pot (both stakes) less the house cut; a draw hands each stake back in full.
   const stake = game.stake ?? 0;
-  const coin = (p: Player) => (score(p) === 1 ? 2 * stake : score(p) === 0.5 ? stake : 0);
+  const coin = (p: Player) => (score(p) === 1 ? winnings(stake) : score(p) === 0.5 ? stake : 0);
   return { profiles: [update(0), update(1)], coins: [coin(0), coin(1)], ratingDelta };
 }
 
@@ -94,30 +98,40 @@ export function takeStake(wallet: Wallet, stake: number, mine: boolean): Wallet 
   return { ...wallet, coins: wallet.coins - stake };
 }
 
+/**
+ * The daily bonus, once per UTC day. Claiming on consecutive days builds a streak that pays
+ * more each day (DAILY_STREAK); a missed day starts it over. Bao Pro doubles it.
+ */
 export function claimDaily(wallet: Wallet, now: number): Wallet {
-  if (utcDay(wallet.lastDaily) === utcDay(now)) throw new GameError('failed-precondition', 'Come back tomorrow for more coins');
-  return { ...wallet, coins: wallet.coins + DAILY_BONUS, lastDaily: now };
+  const today = utcDay(now);
+  const last = utcDay(wallet.lastDaily);
+  if (last === today) throw new GameError('failed-precondition', 'Come back tomorrow for more coins');
+  const streak = wallet.lastDaily > 0 && last === today - 1 ? (wallet.streak ?? 0) + 1 : 1;
+  const reward = dailyReward(streak, isProActive(wallet, now));
+  return { ...wallet, coins: wallet.coins + reward, lastDaily: now, streak };
 }
 
 export function buyTheme(wallet: Wallet, raw: unknown): Wallet {
   if (!isThemeId(raw)) throw new GameError('invalid-argument', 'Unknown board');
   if (wallet.owned.includes(raw)) throw new GameError('failed-precondition', 'You already own this board');
+  if (THEMES[raw].pro) throw new GameError('failed-precondition', 'This board comes with Bao Pro');
   const price = THEMES[raw].price;
   if (wallet.coins < price) throw new GameError('failed-precondition', `You need ${price - wallet.coins} more coins`);
   return { ...wallet, coins: wallet.coins - price, owned: [...wallet.owned, raw], equipped: raw };
 }
 
-/** Owned boards can always be used; Bao Pro unlocks every board while it's active. */
+/** Owned boards can always be used; the Pro board while Bao Pro is active. */
 export function equipTheme(wallet: Wallet, raw: unknown, now = Date.now()): Wallet {
   if (!isThemeId(raw)) throw new GameError('invalid-argument', 'Unknown board');
-  if (!wallet.owned.includes(raw) && !isProActive(wallet, now)) {
-    throw new GameError('failed-precondition', 'Buy this board first');
+  if (!wallet.owned.includes(raw)) {
+    if (!THEMES[raw].pro) throw new GameError('failed-precondition', 'Buy this board first');
+    if (!isProActive(wallet, now)) throw new GameError('failed-precondition', 'This board comes with Bao Pro');
   }
   return { ...wallet, equipped: raw };
 }
 
 /**
- * When Pro lapses, a board that was only usable through Pro falls back to Classic.
+ * When Pro lapses, the Pro board (usable only through Pro) falls back to Classic.
  * Call when reading a wallet whose proUntil may have passed.
  */
 export function settleExpiredPro(wallet: Wallet, now: number): Wallet {
@@ -140,15 +154,29 @@ export function proUntilFromSubscriber(body: unknown): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
+/** Ad rewards left today: regular ones, and refills (offered only when broke). */
+export function adRewardsLeft(wallet: Wallet, now: number): { ads: number; refills: number } {
+  const day = utcDay(now);
+  return {
+    ads: Math.max(0, AD_REWARDS_PER_DAY - (wallet.adDay === day ? (wallet.adCount ?? 0) : 0)),
+    refills: Math.max(0, REFILLS_PER_DAY - (wallet.refillDay === day ? (wallet.refillCount ?? 0) : 0)),
+  };
+}
+
 /**
- * Coins for watching a rewarded ad. The client reports the reward, so it is
- * capped per day. (Server-side verification from AdMob can replace this later.)
+ * Coins for watching a rewarded ad. A player who can't afford the lowest table gets a refill
+ * (a bigger reward, while refills last), so free coins go to those who need them to play;
+ * anyone else gets a regular reward. The client reports the reward, so both are capped per
+ * day. (Server-side verification from AdMob can replace this later.)
  */
 export function claimAdReward(wallet: Wallet, now: number): Wallet {
   const day = utcDay(now);
-  const count = wallet.adDay === day ? (wallet.adCount ?? 0) : 0;
-  if (count >= AD_REWARDS_PER_DAY) throw new GameError('failed-precondition', 'That’s all the ad rewards for today');
-  return { ...wallet, coins: wallet.coins + AD_REWARD, adDay: day, adCount: count + 1 };
+  const left = adRewardsLeft(wallet, now);
+  if (wallet.coins < MIN_STAKE && left.refills > 0) {
+    return { ...wallet, coins: wallet.coins + REFILL_REWARD, refillDay: day, refillCount: REFILLS_PER_DAY - left.refills + 1 };
+  }
+  if (left.ads === 0) throw new GameError('failed-precondition', 'That’s all the ad rewards for today');
+  return { ...wallet, coins: wallet.coins + AD_REWARD, adDay: day, adCount: AD_REWARDS_PER_DAY - left.ads + 1 };
 }
 
 /** The parts of a RevenueCat webhook event we use. */

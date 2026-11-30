@@ -40,7 +40,7 @@ export const guideSw: Guide = {
         heading: 'Viwango, sarafu na mabao',
         points: [
           'Kila mchezo wa mtandaoni hubadilisha kiwango chako. Kumshinda mchezaji bora hukupa alama zaidi.',
-          'Unapata sarafu mtandaoni: 20 ukishinda, 10 kwa sare, 5 ukishindwa, pamoja na zawadi ya kila siku kwenye Wasifu.',
+          'Cheza mtandaoni kwenye meza ya sarafu 10, 50, 200 au 1000: mshindi anachukua viingilio vyote ukiondoa 10% ya nyumba, na sare inarudisha viingilio. Chukua zawadi ya kila siku kwenye Wasifu: inakua kila siku unaporudi.',
           'Tumia sarafu kununua mabao mapya kwenye duka la Mabao.',
           'Bao Pro huondoa matangazo kati ya michezo na kufungua mabao yote.',
         ],

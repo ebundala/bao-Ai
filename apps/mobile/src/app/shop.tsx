@@ -1,4 +1,4 @@
-import { THEMES, ThemeId } from '@bao/engine';
+import { AD_REWARD, MIN_STAKE, REFILL_REWARD, THEMES, ThemeId } from '@bao/engine';
 import { Stack } from 'expo-router';
 import { useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -42,10 +42,12 @@ export default function ShopScreen() {
   const [busy, setBusy] = useState<ThemeId | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const owned = new Set(wallet?.owned ?? ['classic']);
-  // Pro unlocks every board: it can be used without buying it.
-  const usable = (id: ThemeId) => owned.has(id) || m.isPro;
+  // Coin boards are bought with coins (Pro or not); the Pro board comes with Pro.
+  const usable = (id: ThemeId) => owned.has(id) || (!!THEMES[id].pro && m.isPro);
   const equipped = equippedTheme(wallet);
   const coins = useStake().coins ?? 0; // a new player's wallet isn't saved yet: they have the starter coins
+  // Broke players get a refill from the ad (the server decides; this is just the label).
+  const adReward = coins < MIN_STAKE ? REFILL_REWARD : AD_REWARD;
 
   const act = async (id: ThemeId) => {
     setBusy(id);
@@ -122,11 +124,14 @@ export default function ShopScreen() {
       <Heading style={{ marginTop: 4 }}>{tr('shop.title')}</Heading>
       {IDS.map((id) => {
         const has = usable(id);
+        const proBoard = !!THEMES[id].pro;
         const viaPro = has && !owned.has(id);
         const on = equipped === id;
         const price = THEMES[id].price;
         const short = !has && coins < price;
-        const label = on ? tr('shop.inUse') : has ? tr('shop.use') : tr('shop.buy', { price });
+        // The Pro board can't be bought with coins: without Pro it's offered through Go Pro.
+        const lockedPro = proBoard && !has;
+        const label = on ? tr('shop.inUse') : has ? tr('shop.use') : lockedPro ? tr('pro.go') : tr('shop.buy', { price });
         return (
           <Panel key={id} border={on ? '#3BD16F' : '#4B2C78'} style={styles.card}>
             <Preview id={id} />
@@ -134,6 +139,7 @@ export default function ShopScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={[styles.name, { color: t.text }]}>{THEMES[id].name}</Text>
                 {viaPro && <Body muted>{tr('pro.board')}</Body>}
+                {lockedPro && <Body muted>{tr('pro.only')}</Body>}
               </View>
               {on ? (
                 <View style={styles.inUse} accessible accessibilityLabel={`${label} ${THEMES[id].name}`}>
@@ -146,8 +152,8 @@ export default function ShopScreen() {
                   size="sm"
                   label={busy === id ? '…' : label}
                   a11yLabel={`${label} ${THEMES[id].name}`}
-                  disabled={!online || short || busy !== null}
-                  onPress={() => act(id)}
+                  disabled={!online || busy !== null || (lockedPro ? !m.storeAvailable || shopBusy : short)}
+                  onPress={() => (lockedPro ? run(m.goPro) : act(id))}
                 />
               )}
             </View>
@@ -159,10 +165,10 @@ export default function ShopScreen() {
         <Panel>
           <Heading>{tr('shop.getCoins')}</Heading>
           {m.adsReady && (
-            <Btn tone="blue" size="md" disabled={shopBusy} onPress={() => run(m.watchAdForCoins)} a11yLabel={`${tr('shop.watchAd')}, +25`} faceStyle={styles.rowFace}>
+            <Btn tone="blue" size="md" disabled={shopBusy} onPress={() => run(m.watchAdForCoins)} a11yLabel={`${tr('shop.watchAd')}, +${adReward}`} faceStyle={styles.rowFace}>
               <Icon name="video" size={24} color="#FFF4E0" />
               <Text style={[styles.rowTitle, { color: t.text }]}>{tr('shop.watchAd')}</Text>
-              <Text style={[styles.rowValue, { color: t.accent }]}>+25</Text>
+              <Text style={[styles.rowValue, { color: t.accent }]}>+{adReward}</Text>
             </Btn>
           )}
           {m.items.map(storeButton)}

@@ -23,7 +23,7 @@ const code = (fn: () => unknown) => {
     return e instanceof GameError ? e.code : String(e);
   }
 };
-const input = { name: 'Friday Bao', variant: 'kalah' as const, fee: 25, days: 7 };
+const input = { name: 'Friday Bao', variant: 'kalah' as const, fee: 50, days: 7 };
 const withPlayers = (...uids: string[]) =>
   uids.slice(1).reduce((l, u) => joinLeague(l, u, u.toUpperCase()), newLeague('L1', 'ABCDEF', uids[0]!, 'Host', input, T0));
 /** Plays every fixture, the winner chosen by `pick` (or a draw). */
@@ -35,7 +35,7 @@ const playAll = (l: League, pick: (a: string, b: string) => string | 'draw') =>
 
 describe('leagues', () => {
   it('checks what the host asks for', () => {
-    expect(validateLeague({ name: '  Friday   Bao ', variant: 'kalah', fee: 25, days: 7 })).toEqual(input);
+    expect(validateLeague({ name: '  Friday   Bao ', variant: 'kalah', fee: 50, days: 7 })).toEqual(input);
     expect(code(() => validateLeague({ ...input, fee: 7 }))).toBe('invalid-argument');
     expect(code(() => validateLeague({ ...input, days: 2 }))).toBe('invalid-argument');
     expect(code(() => validateLeague({ ...input, name: 'x' }))).toBe('invalid-argument');
@@ -55,10 +55,10 @@ describe('leagues', () => {
     const l = withPlayers('h', 'a', 'b');
     const left = leaveLeague(l, 'a');
     expect(left.league.players).toEqual(['h', 'b']);
-    expect(left.refunds).toEqual({ a: 25 });
+    expect(left.refunds).toEqual({ a: 50 });
     const off = leaveLeague(l, 'h');
     expect(off.league.status).toBe('cancelled');
-    expect(off.refunds).toEqual({ h: 25, a: 25, b: 25 });
+    expect(off.refunds).toEqual({ h: 50, a: 50, b: 50 });
     expect(cancelLeague(l).refunds).toEqual(off.refunds);
   });
 
@@ -99,20 +99,20 @@ describe('leagues', () => {
       ['b', 3],
       ['c', 0],
     ]);
-    // Pool 4 × 25 = 100.
-    expect(done.prizes).toEqual({ h: 50, a: 30, b: 20, c: 0 });
+    // Fees 4 × 50 = 200, less the 10% house cut: a pool of 180.
+    expect(done.prizes).toEqual({ h: 90, a: 54, b: 36, c: 0 });
   });
 
   it('shares prizes between players level on points and wins', () => {
-    // Every match drawn: all level, so the whole pool is shared evenly (odd coins to the first).
+    // Every match drawn: all level, so the whole pool (150 less the 10% cut) is shared evenly.
     const l = startLeague(withPlayers('h', 'a', 'b'), 'h', T0, () => 0.3);
     const draws = playAll(l, () => 'draw');
-    expect(draws.prizes).toEqual({ h: 25, a: 25, b: 25 });
+    expect(draws.prizes).toEqual({ h: 45, a: 45, b: 45 });
     // Unplayed matches at the deadline score nothing.
     const early = finishLeague(recordLeagueResult(l, 0, l.fixtures[0]!.a === 'h' ? 0 : 1));
     expect(early.status).toBe('finished');
-    expect(early.prizes!.h).toBeGreaterThanOrEqual(37);
-    expect(Object.values(early.prizes!).reduce((a, b) => a + b, 0)).toBe(75);
-    expect(leaguePrizes(l)).toEqual({ h: 25, a: 25, b: 25 });
+    expect(early.prizes!.h).toBeGreaterThanOrEqual(67);
+    expect(Object.values(early.prizes!).reduce((a, b) => a + b, 0)).toBe(135);
+    expect(leaguePrizes(l)).toEqual({ h: 45, a: 45, b: 45 });
   });
 });

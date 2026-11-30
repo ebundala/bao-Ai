@@ -16,4 +16,6 @@ export const BOARD_COLORS: Record<ThemeId, BoardColors> = {
   ebony: { wood: '#2B2420', woodEdge: '#15110E', pit: '#120E0B', pitRim: '#3A302A', seed: '#E8D9B0', seedShade: '#B9A77A' },
   ocean: { wood: '#1F6F8B', woodEdge: '#144B5E', pit: '#0F3D4C', pitRim: '#0A2A35', seed: '#F7F1E3', seedShade: '#D8CDB5' },
   gold: { wood: '#7A1F1F', woodEdge: '#4E1010', pit: '#3B0C0C', pitRim: '#D4AF37', seed: '#F5D76E', seedShade: '#B8962E' },
+  // Bao Pro's board: the app's night sky, with moonlit gold seeds.
+  baobab: { wood: '#3A2362', woodEdge: '#22133D', pit: '#1A0F33', pitRim: '#FFC93C', seed: '#FFE08A', seedShade: '#C9962E' },
 };

@@ -1,5 +1,5 @@
 import { baoBoard, getVariant, VariantId } from '@bao/engine';
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { restFrame } from '@/game/useAnimator';
 import { variantInfo } from '@/game/variants';
 import { Board } from './Board';
@@ -11,7 +11,7 @@ const noop = () => {};
  * A game's starting position, drawn with the real board (in the equipped board's colours) and
  * not interactive. `size` is the pit size; it defaults to what fits the window.
  */
-export function BoardPreview({ id, size }: { id: VariantId; size?: number }) {
+export const BoardPreview = memo(function BoardPreview({ id, size }: { id: VariantId; size?: number }) {
   const variant = useMemo(() => getVariant(id), [id]);
   const frame = useMemo(() => restFrame(variant.initialState()), [variant]);
   const squares = useMemo(
@@ -30,4 +30,4 @@ export function BoardPreview({ id, size }: { id: VariantId; size?: number }) {
       onPitPress={noop}
     />
   );
-}
+});

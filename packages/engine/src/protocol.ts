@@ -20,7 +20,7 @@ export interface OnlineGame {
   lastMove: Move | null;
   /** A league match: the result is recorded in that league. */
   league?: LeagueRef;
-  /** Coins each player put in (the winner takes both). Missing on games from before stakes. */
+  /** Coins each player put in (the table's stake; 0 for league matches). Missing on games from before stakes. */
   stake?: number;
   /** Events of the last move so the other client can animate it. */
   lastEvents: GameEvent[];
@@ -40,7 +40,7 @@ export interface OnlineGame {
   ratingDelta?: [number, number] | null;
 }
 
-/** Document stored at queues/{variant}: at most one waiting player. */
+/** Document stored at queues/{variant}_{stake} (see queueId): at most one waiting player per table. */
 export interface QueueTicket {
   uid: string;
   since: number;
@@ -49,6 +49,8 @@ export interface QueueTicket {
 /** Document at tickets/{uid}: tells a waiting player which game they were matched into. */
 export interface Ticket {
   variant: VariantId;
+  /** The table the player is waiting at. */
+  stake?: number;
   gameId: string | null;
   since: number;
 }
@@ -63,6 +65,8 @@ export interface Invite {
   expiresAt: number;
   /** Set when the friend joins. */
   gameId: string | null;
+  /** Each player's stake (the host's table); the friend pays it on joining. */
+  stake?: number;
   /** League match: only this player may join, and the result counts in the league. */
   guest?: string;
   league?: LeagueRef;
@@ -86,9 +90,14 @@ export interface Wallet {
   equipped: ThemeId;
   /** Epoch ms of the last daily bonus. */
   lastDaily: number;
+  /** Days in a row the daily bonus was claimed (1 on the first day, or after a missed day). */
+  streak?: number;
   /** Rewarded-ad coins claimed today (UTC day number and count). */
   adDay?: number;
   adCount?: number;
+  /** Refill ads claimed today (only offered when the player can't afford the lowest table). */
+  refillDay?: number;
+  refillCount?: number;
   /**
    * Bao Pro: epoch ms the bao_pro entitlement is active until (PRO_LIFETIME for
    * the lifetime purchase). Set only by the server after checking RevenueCat.
@@ -103,31 +112,70 @@ export interface Friend {
   since: number;
 }
 
-/** Board themes sold for coins. Colors live in the app; prices here so the server can check them. */
-export const THEMES = {
+export type ThemeId = 'classic' | 'savanna' | 'ebony' | 'ocean' | 'gold' | 'baobab';
+export interface ThemeInfo {
+  name: string;
+  /** Coins to buy it (0: free, or not sold for coins when `pro`). */
+  price: number;
+  /** Only with Bao Pro: can't be bought with coins, usable while Pro is active. */
+  pro?: true;
+}
+/**
+ * Board themes. Coin boards are a lasting coin sink for everyone, Pro players included (Pro
+ * doesn't unlock them); Pro gets its own board instead. Colors live in the app; prices here so
+ * the server can check them.
+ */
+export const THEMES: Record<ThemeId, ThemeInfo> = {
   classic: { name: 'Classic', price: 0 },
   savanna: { name: 'Savanna', price: 300 },
   ebony: { name: 'Ebony', price: 500 },
   ocean: { name: 'Zanzibar Sea', price: 500 },
   gold: { name: 'Sultan’s Gold', price: 1000 },
-} as const;
-export type ThemeId = keyof typeof THEMES;
+  baobab: { name: 'Baobab Night', price: 0, pro: true },
+};
 export const isThemeId = (t: unknown): t is ThemeId => typeof t === 'string' && t in THEMES;
 
+// ——— Coin economy ———
+// Coins come in through the daily streak, rewarded ads and coin packs, and leave through the
+// house cut on every pot and league pool, and through boards. The cut grows with the stakes
+// people play for, so players who get rich move up the tables and remove more coins than the
+// free sources give them: that keeps coins scarce enough to be worth having.
+
 /**
- * Coins each player puts in to play online. The winner takes the whole pot; a draw gives
- * each their stake back.
+ * Stake tables for online games. Both players put in the table's stake; the winner takes the
+ * pot less the house cut, a draw gives each their stake back. Each table has its own queue.
  */
-export const ONLINE_STAKE = 5;
-/** Coins a new player starts with (enough for a few online games). */
-export const STARTER_COINS = 50;
-export const DAILY_BONUS = 50;
+export const STAKE_TABLES = [10, 50, 200, 1000] as const;
+export type Stake = (typeof STAKE_TABLES)[number];
+export const isStake = (s: unknown): s is Stake => STAKE_TABLES.includes(s as Stake);
+/** The lowest table: below this a player can't play online (and is offered a refill). */
+export const MIN_STAKE: number = STAKE_TABLES[0];
+/** Queue document id for a variant's table. */
+export const queueId = (variant: VariantId, stake: number) => `${variant}_${stake}`;
+/** The house cut of every pot and league pool (rounded up, so every paid game removes coins). */
+export const RAKE = 0.1;
+export const rakeOf = (pot: number) => Math.ceil(pot * RAKE);
+/** What the winner of a game at this stake receives: both stakes less the cut. */
+export const winnings = (stake: number) => 2 * stake - rakeOf(2 * stake);
+
+/** Coins a new player starts with: ten games at the lowest table. */
+export const STARTER_COINS = 100;
+/**
+ * Daily bonus by day of the streak (claimed on consecutive UTC days); from day 7 on it pays
+ * the last amount. Missing a day starts the streak over. Bao Pro doubles it.
+ */
+export const DAILY_STREAK = [20, 30, 40, 50, 60, 80, 100] as const;
+export const dailyReward = (streak: number, pro: boolean) =>
+  DAILY_STREAK[Math.min(Math.max(streak, 1), DAILY_STREAK.length) - 1]! * (pro ? 2 : 1);
 /** Coins for watching a rewarded ad, and how many times a day. */
-export const AD_REWARD = 25;
-export const AD_REWARDS_PER_DAY = 5;
+export const AD_REWARD = 20;
+export const AD_REWARDS_PER_DAY = 3;
+/** A bigger ad reward, only for players who can't afford the lowest table. */
+export const REFILL_REWARD = 50;
+export const REFILLS_PER_DAY = 3;
 /** Coin packs sold through the app stores (RevenueCat product ids). */
 export const COIN_PACKS: Record<string, number> = { coins_500: 500, coins_1500: 1500 };
-/** RevenueCat entitlement for Bao Pro: no ads and every board unlocked. */
+/** RevenueCat entitlement for Bao Pro: no ads, double daily bonus and the Pro board. */
 export const PRO_ENTITLEMENT = 'bao_pro';
 /** Bao Pro store products (RevenueCat product ids). */
 export const PRO_PRODUCTS = { lifetime: 'lifetime', yearly: 'yearly', monthly: 'monthly' } as const;
@@ -162,8 +210,8 @@ export interface LeagueRef {
   fixture: number;
 }
 
-/** Entry fees and lengths a league can be created with. */
-export const LEAGUE_FEES = [10, 25, 50, 100] as const;
+/** Entry fees (the stake tables) and lengths a league can be created with. */
+export const LEAGUE_FEES = STAKE_TABLES;
 export const LEAGUE_DAYS = [3, 7, 14] as const;
 export const LEAGUE_MIN_PLAYERS = 3;
 export const LEAGUE_MAX_PLAYERS = 8;
@@ -245,7 +293,11 @@ export function leagueStandings(league: League): LeagueStanding[] {
 }
 
 /** Coins in the pool. */
-export const leaguePool = (league: Pick<League, 'fee' | 'players'>) => league.fee * league.players.length;
+/** Prize pool: every entry fee, less the house cut. */
+export const leaguePool = (league: Pick<League, 'fee' | 'players'>) => {
+  const fees = league.fee * league.players.length;
+  return fees - rakeOf(fees);
+};
 
 /** Prize for each of the top three places (any rounding goes to 1st). */
 export function leaguePrizeTable(pool: number): number[] {

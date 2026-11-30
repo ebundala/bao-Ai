@@ -1,7 +1,7 @@
 /** English strings. Keys are shared with sw.ts; {name} placeholders are filled by t(). */
 export const en = {
   // Home
-  'home.subtitle': 'Mancala games from across Africa and beyond',
+  'home.subtitle': 'Board games from across Africa and beyond',
   'home.online': 'Play online',
   'home.onlineSub': 'Get matched with another player',
   'home.friends': 'Play with a friend',
@@ -78,6 +78,7 @@ export const en = {
   'game.choose': 'Choose how to play this pit',
   'game.menu': 'Menu',
   'game.close': 'Close',
+  'game.leave': 'Leave game',
   'game.soundOn': 'Sound: on',
   'game.soundOff': 'Sound: off',
   'game.soundsRealistic': 'Sounds: realistic',
@@ -94,9 +95,12 @@ export const en = {
   'chat.quick.oops': 'Oops!',
   'chat.quick.wellPlayed': 'Well played',
   'chat.quick.thanks': 'Thanks!',
-  'online.stake': 'Entry {stake} coins each · winner takes {pot}',
+  'online.table': 'Table',
+  'online.tableOf': '{n}-coin table',
+  'online.stake': 'Entry {stake} coins each · winner takes {win}',
+  'online.cut': 'The house keeps 10% of each pot. Draws are refunded in full.',
   'online.youHave': 'You have {n} coins',
-  'online.needCoins': 'You need {stake} coins to play online.',
+  'online.needCoins': 'You need {stake} coins for this table.',
   'online.getCoins': 'Get coins',
   'game.potWon': '+{n} coins',
   'game.potLost': '−{n} coins',
@@ -211,7 +215,8 @@ export const en = {
   'profile.saved': 'Saved as {name}',
   'profile.coins': 'Coins',
   'profile.daily': 'Daily bonus',
-  'profile.dailyDone': '+50 coins! You now have {n}.',
+  'profile.dailyDone': '+{reward} coins · day {streak} of your streak! You now have {n}.',
+  'profile.dailyHint': 'Come back every day: the bonus grows from 20 to 100 coins.',
   'profile.ratings': 'Ratings',
   'profile.noRatings': 'Play online to get a rating.',
   'profile.record': '{w}W {l}L',
@@ -240,7 +245,7 @@ export const en = {
   // Shop
   'shop.title': 'Boards',
   'shop.have': 'You have {n} coins',
-  'shop.earn': 'Win coins in online games (winner takes all), or collect the daily bonus.',
+  'shop.earn': 'Win coins at the online tables, keep up your daily streak, or watch an ad.',
   'shop.getCoins': 'Get coins',
   'shop.watchAd': 'Watch an ad',
   'shop.restore': 'Restore purchases',
@@ -250,13 +255,14 @@ export const en = {
   'shop.yours': '{name} is yours!',
   'shop.coinPack': '{n} coins',
   'shop.adClosed': 'No coins this time: the ad was closed early.',
-  'shop.adReward': '+25 coins! You have {coins}. {left} more ad rewards today.',
+  'shop.adReward': '+{reward} coins! You have {coins}. {left} more ad rewards today.',
+  'shop.refillReward': 'Refill: +{reward} coins! You have {coins}. Back to the tables!',
   'shop.thanksCoins': 'Thanks! {n} coins are on their way.',
   'shop.nothingToRestore': 'No purchases to restore.',
 
   // Bao Pro
   'pro.title': 'Bao Pro',
-  'pro.benefits': 'No ads between games. Every board unlocked. Supports Bao.',
+  'pro.benefits': 'No ads between games. Double daily bonus. The Baobab Night board. Supports Bao.',
   'pro.go': 'Go Pro',
   'pro.active': 'Pro is active. Thank you!',
   'pro.manage': 'Manage subscription',
@@ -264,6 +270,7 @@ export const en = {
   'pro.restored': 'Bao Pro restored.',
   'pro.unavailable': 'Bao Pro isn’t available right now. Please try again later.',
   'pro.board': 'Included with Pro',
+  'pro.only': 'Comes with Bao Pro',
 
   // Errors
   'error.offline': 'Can’t reach the game server. Check your connection.',

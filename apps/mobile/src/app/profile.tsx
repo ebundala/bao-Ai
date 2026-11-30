@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { VARIANTS } from '@/game/variants';
 import { LangSetting, useI18n } from '@/i18n';
-import { analyticsAvailable, analyticsEnabled, setAnalyticsEnabled } from '@/monitoring/analytics';
+import { analyticsAvailable, analyticsEnabled, setAnalyticsEnabled, track } from '@/monitoring/analytics';
 import { useAccount } from '@/online/account';
 import { challengeFriend, claimDailyBonus, errorText, removeFriend, setName, watchFriends } from '@/online/api';
 import { fonts, useTheme } from '@/theme';
@@ -141,7 +141,13 @@ export default function ProfileScreen() {
           tone="green"
           size="md"
           label={tr('profile.daily')}
-          onPress={() => run(async () => tr('profile.dailyDone', { n: (await claimDailyBonus({})).coins }))}
+          onPress={() =>
+            run(async () => {
+              const { coins, reward, streak } = await claimDailyBonus({});
+              track('daily bonus', { reward, streak });
+              return tr('profile.dailyDone', { reward, streak, n: coins });
+            })
+          }
         />
       </Panel>
 

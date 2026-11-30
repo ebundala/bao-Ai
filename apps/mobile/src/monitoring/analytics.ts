@@ -33,7 +33,10 @@ export type AnalyticsEvent =
   | 'online matched'
   | 'invite created'
   | 'invite joined'
-  | 'board bought';
+  | 'board bought'
+  // Coin economy: free coins handed out, to tune the streak and ad rewards.
+  | 'ad reward'
+  | 'daily bonus';
 
 export function track(event: AnalyticsEvent, props?: Record<string, string | number | boolean>) {
   posthog()?.capture(event, props);

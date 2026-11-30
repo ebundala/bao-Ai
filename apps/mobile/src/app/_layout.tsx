@@ -2,6 +2,7 @@ import { LilitaOne_400Regular } from '@expo-google-fonts/lilita-one/400Regular';
 import { Nunito_700Bold } from '@expo-google-fonts/nunito/700Bold';
 import { Nunito_800ExtraBold } from '@expo-google-fonts/nunito/800ExtraBold';
 import { Nunito_900Black } from '@expo-google-fonts/nunito/900Black';
+import * as Device from 'expo-device';
 import { useFonts } from 'expo-font';
 import { Stack, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -14,6 +15,12 @@ import { Sentry } from '@/monitoring/sentry';
 import { AccountProvider } from '@/online/account';
 import { useNotificationRouting } from '@/online/notifications';
 import { fonts, useTheme } from '@/theme';
+
+/**
+ * Phones are held upright everywhere except the game, which turns itself to landscape
+ * (GameView). Tablets fit every screen either way, so they follow the device.
+ */
+const ORIENTATION = Device.deviceType === Device.DeviceType.TABLET ? 'default' : 'portrait';
 
 // Keep the splash up until the game's fonts are in, so the first frame already looks right.
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -49,6 +56,7 @@ function RootLayout() {
               headerTitleStyle: { fontFamily: fonts.display, fontSize: 22, color: t.text },
               headerShadowVisible: false,
               contentStyle: { backgroundColor: t.bgDeep },
+              orientation: ORIENTATION,
             }}
           >
             <Stack.Screen name="index" options={{ headerShown: false }} />

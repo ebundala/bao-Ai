@@ -2,6 +2,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import type { ReactNode } from 'react';
 import { AccessibilityRole, AccessibilityState, Pressable, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { fonts } from '@/theme';
+import { drop } from './shadow';
 import { Icon, IconName } from './Icon';
 
 export type Tone = 'gold' | 'blue' | 'teal' | 'red' | 'green' | 'plum' | 'ghost';
@@ -41,6 +42,7 @@ export function Btn({
   label,
   sub,
   icon,
+  renderIcon,
   iconRight,
   tone = 'plum',
   size = 'md',
@@ -59,6 +61,8 @@ export function Btn({
   /** Small second line under the label. */
   sub?: string;
   icon?: IconName;
+  /** Draws the left icon instead of `icon` (e.g. an animated one), given the tone's ink and size. */
+  renderIcon?: (color: string, size: number) => ReactNode;
   iconRight?: IconName;
   tone?: Tone;
   size?: Size;
@@ -92,7 +96,7 @@ export function Btn({
         const down = pressed && !disabled ? Math.max(0, lip - 1) : 0;
         return (
           <View>
-            {lip > 0 && <View style={[StyleSheet.absoluteFill, { top: lip, borderRadius: s.radius, backgroundColor: c.lip }]} />}
+            {lip > 0 && <View style={[StyleSheet.absoluteFill, drop, { top: lip, borderRadius: s.radius, backgroundColor: c.lip }]} />}
             <LinearGradient
               colors={[c.top, c.bottom]}
               style={[
@@ -112,7 +116,7 @@ export function Btn({
               {tone !== 'ghost' && <View style={[styles.shine, { borderTopLeftRadius: s.radius, borderTopRightRadius: s.radius }]} />}
               {children ?? (
                 <>
-                  {icon && <Icon name={icon} size={s.icon} color={c.ink} stroke={2.6} />}
+                  {renderIcon ? renderIcon(c.ink, s.icon) : icon && <Icon name={icon} size={s.icon} color={c.ink} stroke={2.6} />}
                   {label !== undefined && (
                     <View style={styles.text}>
                       <Text

@@ -47,7 +47,7 @@ describe('chat and leagues', () => {
       fee: 10,
       days: 3,
     });
-    expect(await wallet(host)).toBe(40);
+    expect(await wallet(host)).toBe(90);
     expect(await errorCode(host.call('startLeague', { leagueId }))).toBe('functions/failed-precondition'); // too few
     await ali.call('joinLeague', { code });
     await bea.call('joinLeague', { code: code.toLowerCase() });
@@ -81,11 +81,11 @@ describe('chat and leagues', () => {
 
     const done = await league();
     expect(done.status).toBe('finished');
-    // Pool 30: 15 / 9 / 6.
-    expect(done.prizes).toEqual({ [host.uid]: 15, [ali.uid]: 9, [bea.uid]: 6 });
-    expect(await wallet(host)).toBe(55);
-    expect(await wallet(ali)).toBe(49);
-    expect(await wallet(bea)).toBe(46);
+    // Fees 30 less the 10% cut: a pool of 27, shared 14 / 8 / 5.
+    expect(done.prizes).toEqual({ [host.uid]: 14, [ali.uid]: 8, [bea.uid]: 5 });
+    expect(await wallet(host)).toBe(104);
+    expect(await wallet(ali)).toBe(98);
+    expect(await wallet(bea)).toBe(95);
   });
 
   it('refunds when a player leaves an open league, and everyone when the host calls it off', async () => {
@@ -94,15 +94,15 @@ describe('chat and leagues', () => {
     const { leagueId, code } = await host.call<{ leagueId: string; code: string }>('createLeague', {
       name: 'Quick one',
       variant: 'oware',
-      fee: 25,
+      fee: 50,
       days: 7,
     });
     await ali.call('joinLeague', { code });
-    expect((await getDoc(doc(ali.db, 'wallets', ali.uid))).data()?.coins).toBe(25);
-    await ali.call('leaveLeague', { leagueId });
     expect((await getDoc(doc(ali.db, 'wallets', ali.uid))).data()?.coins).toBe(50);
+    await ali.call('leaveLeague', { leagueId });
+    expect((await getDoc(doc(ali.db, 'wallets', ali.uid))).data()?.coins).toBe(100);
     await host.call('leaveLeague', { leagueId });
-    expect((await getDoc(doc(host.db, 'wallets', host.uid))).data()?.coins).toBe(50);
+    expect((await getDoc(doc(host.db, 'wallets', host.uid))).data()?.coins).toBe(100);
     expect((await getDoc(doc(host.db, 'leagues', leagueId))).data()?.status).toBe('cancelled');
   });
 

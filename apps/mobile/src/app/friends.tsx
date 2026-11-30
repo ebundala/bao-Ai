@@ -1,4 +1,4 @@
-import type { VariantId } from '@bao/engine';
+import { STAKE_TABLES, type Stake, type VariantId } from '@bao/engine';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -22,6 +22,8 @@ export default function FriendsScreen() {
     VARIANTS.find((v) => v.id === params.variant)?.id ?? VARIANTS[0]!.id,
   );
   const [code, setCode] = useState<string | null>(params.code ?? null);
+  // Each player's stake for the game (the friend pays it on joining).
+  const [stake, setStake] = useState<Stake>(STAKE_TABLES[0]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shared, setShared] = useState<string | null>(null);
@@ -48,9 +50,9 @@ export default function FriendsScreen() {
     setError(null);
     try {
       await ensureSignedIn();
-      const res = await createInvite({ variant });
+      const res = await createInvite({ variant, stake });
       setCode(res.code);
-      track('invite created', { variant });
+      track('invite created', { variant, stake });
       registerForPush();
     } catch (e) {
       setError(errorText(e));
@@ -138,7 +140,7 @@ export default function FriendsScreen() {
       </Panel>
 
       {error && <Text style={[styles.error, { color: t.danger }]}>{error}</Text>}
-      <StakeNote />
+      <StakeNote stake={stake} onChange={setStake} disabled={!!code} />
     </Screen>
   );
 }

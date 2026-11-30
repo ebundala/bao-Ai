@@ -23,12 +23,13 @@ import {
   resign as resignLogic,
 } from './logic';
 import {
-  AD_REWARDS_PER_DAY,
   Friend,
   League,
   LEAGUE_OPEN_TTL_MS,
   LeagueRef,
-  ONLINE_STAKE,
+  isStake,
+  MIN_STAKE,
+  queueId,
   Profile,
   VariantId,
   Wallet,
@@ -36,6 +37,7 @@ import {
 import {
   applyCoins,
   buyTheme as buyThemeLogic,
+  adRewardsLeft,
   claimAdReward as claimAdRewardLogic,
   coinsForEvent,
   proUntilFromSubscriber,
@@ -141,13 +143,14 @@ async function seatedGame(
   a: string,
   b: string,
   now: number,
+  stake: number,
   random?: () => number,
   league?: LeagueRef,
 ) {
   const game = newGame(variant, a, b, now, random);
   const [p0, p1] = await Promise.all(game.players.map((uid) => readProfile(tx, uid)));
-  // League matches are paid for by the league's entry fee; other games take a stake each.
-  const stake = league ? 0 : ONLINE_STAKE;
+  // League matches are paid for by the league's entry fee; other games take the table's stake.
+  if (league) stake = 0;
   if (stake) {
     const wallets = await Promise.all(game.players.map((uid) => readWallet(tx, uid)));
     const paid = game.players.map((uid, i) => takeStake(wallets[i]!, stake, uid === me));
@@ -163,9 +166,17 @@ async function seatedGame(
 }
 
 /** Refuse early (before queueing or inviting) when a player can't cover the stake. */
-async function requireStake(uid: string) {
+async function requireStake(uid: string, stake: number) {
   const w = await db.runTransaction((tx) => readWallet(tx, uid));
-  takeStake(w, ONLINE_STAKE, true);
+  takeStake(w, stake, true);
+}
+
+/** The stake table a request asks for (the lowest when none is given). */
+function stakeOf(data: Record<string, unknown> | undefined): number {
+  const raw = data?.stake;
+  if (raw === undefined) return MIN_STAKE;
+  if (!isStake(raw)) throw new HttpsError('invalid-argument', 'Pick one of the tables');
+  return raw;
 }
 
 /**
@@ -263,28 +274,29 @@ export const joinQueue = onCall({ region: REGION }, (req) =>
     const uid = uidOf(req);
     const variant = (req.data ?? {}).variant;
     if (!isVariant(variant)) throw new HttpsError('invalid-argument', 'Unknown variant');
-    const queueRef = db.collection('queues').doc(variant);
-    await requireStake(uid);
+    const stake = stakeOf(req.data);
+    const queueRef = db.collection('queues').doc(queueId(variant, stake));
+    await requireStake(uid, stake);
 
     return db.runTransaction(async (tx) => {
       const now = Date.now();
       const snap = await tx.get(queueRef);
       let outcome = pairOrWait(snap.exists ? (snap.data() as QueueTicket) : null, uid, now);
-      if (outcome.kind === 'match' && (await readWallet(tx, outcome.opponent)).coins < ONLINE_STAKE) {
+      if (outcome.kind === 'match' && (await readWallet(tx, outcome.opponent)).coins < stake) {
         // The waiting player spent their coins meanwhile: they leave the queue, we wait instead.
         tx.delete(db.collection('tickets').doc(outcome.opponent));
         outcome = pairOrWait(null, uid, now);
       }
       if (outcome.kind === 'wait') {
         tx.set(queueRef, outcome.ticket);
-        tx.set(db.collection('tickets').doc(uid), { variant, gameId: null, since: now });
+        tx.set(db.collection('tickets').doc(uid), { variant, stake, gameId: null, since: now });
         return { waiting: true as const, since: now };
       }
       const gameRef = db.collection('games').doc();
-      const game = await seatedGame(tx, uid, variant, outcome.opponent, uid, now);
+      const game = await seatedGame(tx, uid, variant, outcome.opponent, uid, now, stake);
       tx.set(gameRef, game);
       tx.delete(queueRef);
-      tx.set(db.collection('tickets').doc(outcome.opponent), { variant, gameId: gameRef.id, since: now });
+      tx.set(db.collection('tickets').doc(outcome.opponent), { variant, stake, gameId: gameRef.id, since: now });
       tx.delete(db.collection('tickets').doc(uid));
       return { waiting: false as const, gameId: gameRef.id };
     });
@@ -296,7 +308,7 @@ export const leaveQueue = onCall({ region: REGION }, (req) =>
     const uid = uidOf(req);
     const variant = (req.data ?? {}).variant;
     if (!isVariant(variant)) throw new HttpsError('invalid-argument', 'Unknown variant');
-    const queueRef = db.collection('queues').doc(variant);
+    const queueRef = db.collection('queues').doc(queueId(variant, stakeOf(req.data)));
     await db.runTransaction(async (tx) => {
       const snap = await tx.get(queueRef);
       if (snap.exists && (snap.data() as QueueTicket).uid === uid) tx.delete(queueRef);
@@ -312,7 +324,8 @@ export const createInvite = onCall({ region: REGION }, (req) =>
     const uid = uidOf(req);
     const variant = (req.data ?? {}).variant;
     if (!isVariant(variant)) throw new HttpsError('invalid-argument', 'Unknown variant');
-    await requireStake(uid);
+    const stake = stakeOf(req.data);
+    await requireStake(uid, stake);
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = makeInviteCode();
       const ref = db.collection('invites').doc(code);
@@ -320,7 +333,7 @@ export const createInvite = onCall({ region: REGION }, (req) =>
         const now = Date.now();
         const snap = await tx.get(ref);
         if (!inviteCodeFree(snap.exists ? (snap.data() as Invite) : null, now)) return null;
-        const invite = newInvite(code, variant, uid, now);
+        const invite = newInvite(code, variant, uid, now, stake);
         tx.set(ref, invite);
         return invite;
       });
@@ -348,13 +361,13 @@ export const joinInvite = onCall({ region: REGION }, (req) =>
         const league = lsnap.data() as League | undefined;
         const f = playableFixture(league, uid, invite.league.fixture, now);
         // random 0 seats `a` first, so game seats line up with the fixture.
-        tx.set(gameRef, await seatedGame(tx, uid, invite.variant, f.a, f.b, now, () => 0, invite.league));
+        tx.set(gameRef, await seatedGame(tx, uid, invite.variant, f.a, f.b, now, 0, () => 0, invite.league));
         tx.set(leagueRef(league!.id), {
           ...league!,
           fixtures: league!.fixtures.map((x, i) => (i === invite.league!.fixture ? { ...x, gameId: gameRef.id, inviteCode: null } : x)),
         });
       } else {
-        tx.set(gameRef, await seatedGame(tx, uid, invite.variant, invite.host, uid, now));
+        tx.set(gameRef, await seatedGame(tx, uid, invite.variant, invite.host, uid, now, invite.stake ?? MIN_STAKE));
       }
       tx.update(ref, { gameId: gameRef.id });
       return { gameId: gameRef.id, invite };
@@ -402,6 +415,8 @@ export const requestRematch = onCall({ region: REGION }, (req) =>
         outcome.next.players[0],
         outcome.next.players[1],
         Date.now(),
+        // Same table again (league games have no rematch stake).
+        outcome.game.league ? 0 : (outcome.game.stake ?? MIN_STAKE),
         () => 0,
       );
       tx.set(nextRef, fresh);
@@ -469,9 +484,10 @@ export const claimDailyBonus = onCall({ region: REGION }, (req) =>
   guard(async () => {
     const uid = uidOf(req);
     return db.runTransaction(async (tx) => {
-      const wallet = claimDaily(await readWallet(tx, uid), Date.now());
+      const before = await readWallet(tx, uid);
+      const wallet = claimDaily(before, Date.now());
       tx.set(walletRef(uid), wallet);
-      return { coins: wallet.coins };
+      return { coins: wallet.coins, reward: wallet.coins - before.coins, streak: wallet.streak ?? 1 };
     });
   }),
 );
@@ -612,7 +628,7 @@ export const challengeFixture = onCall({ region: REGION }, (req) =>
         }
         if (!inviteCodeFree(isnap.exists ? (isnap.data() as Invite) : null, now)) return null;
         const opponent = f.a === uid ? f.b : f.a;
-        tx.set(inviteRef, { ...newInvite(code, league!.variant, uid, now), guest: opponent, league: { id: leagueId, fixture: index } });
+        tx.set(inviteRef, { ...newInvite(code, league!.variant, uid, now, 0), guest: opponent, league: { id: leagueId, fixture: index } });
         tx.set(leagueRef(leagueId), {
           ...league!,
           fixtures: league!.fixtures.map((x, i) => (i === index ? { ...x, inviteCode: code } : x)),
@@ -723,7 +739,8 @@ export const challengeFriend = onCall({ region: REGION }, (req) =>
     if (typeof other !== 'string' || !other) throw new HttpsError('invalid-argument', 'uid is required');
     if (!isVariant(variant)) throw new HttpsError('invalid-argument', 'Unknown variant');
     if (!(await friendRef(uid, other).get()).exists) throw new HttpsError('permission-denied', 'Add them as a friend first');
-    await requireStake(uid);
+    const stake = stakeOf(req.data as Record<string, unknown>);
+    await requireStake(uid, stake);
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = makeInviteCode();
       const ref = db.collection('invites').doc(code);
@@ -732,7 +749,7 @@ export const challengeFriend = onCall({ region: REGION }, (req) =>
         const snap = await tx.get(ref);
         const me = await readProfile(tx, uid);
         if (!inviteCodeFree(snap.exists ? (snap.data() as Invite) : null, now)) return null;
-        tx.set(ref, newInvite(code, variant, uid, now));
+        tx.set(ref, newInvite(code, variant, uid, now, stake));
         return { code, name: me.name };
       });
       if (created) {
@@ -744,14 +761,17 @@ export const challengeFriend = onCall({ region: REGION }, (req) =>
   }),
 );
 
-/** Coins for a rewarded ad (capped per day). */
+/** Coins for a rewarded ad (capped per day; a bigger refill when the player is broke). */
 export const claimAdReward = onCall({ region: REGION }, (req) =>
   guard(async () => {
     const uid = uidOf(req);
     return db.runTransaction(async (tx) => {
-      const wallet = claimAdRewardLogic(await readWallet(tx, uid), Date.now());
+      const now = Date.now();
+      const before = await readWallet(tx, uid);
+      const wallet = claimAdRewardLogic(before, now);
       tx.set(walletRef(uid), wallet);
-      return { coins: wallet.coins, left: Math.max(0, AD_REWARDS_PER_DAY - (wallet.adCount ?? 0)) };
+      const left = adRewardsLeft(wallet, now);
+      return { coins: wallet.coins, reward: wallet.coins - before.coins, left: left.ads, refillsLeft: left.refills };
     });
   }),
 );

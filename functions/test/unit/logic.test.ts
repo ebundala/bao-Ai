@@ -140,7 +140,7 @@ describe('invites', () => {
   });
 
   it('lets a friend join once, before expiry, but not the host', () => {
-    const inv = newInvite('ABCDEF', 'oware', 'host', T0);
+    const inv = newInvite('ABCDEF', 'oware', 'host', T0, 10);
     expect(checkJoin(inv, 'friend', T0 + 1000)).toBe(inv);
     expect(code(() => checkJoin(null, 'friend', T0))).toBe('not-found');
     expect(code(() => checkJoin(inv, 'host', T0))).toBe('failed-precondition');
@@ -149,7 +149,7 @@ describe('invites', () => {
   });
 
   it('only reuses codes of expired, unused invites', () => {
-    const inv = newInvite('ABCDEF', 'oware', 'host', T0);
+    const inv = newInvite('ABCDEF', 'oware', 'host', T0, 10);
     expect(inviteCodeFree(null, T0)).toBe(true);
     expect(inviteCodeFree(inv, T0 + 1)).toBe(false);
     expect(inviteCodeFree(inv, T0 + INVITE_TTL_MS + 1)).toBe(true);

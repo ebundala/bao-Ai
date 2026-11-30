@@ -1,4 +1,4 @@
-import { useWindowDimensions } from 'react-native';
+import { Platform, useWindowDimensions } from 'react-native';
 import { pitSizeFor } from './boardLayout';
 import type { VariantInfo } from './variants';
 
@@ -8,12 +8,18 @@ export { BOARD_PADDING } from './boardLayout';
 const CRAMPED = 56;
 
 /**
- * Board size for the current window, and whether the game should be turned 90°:
- * on a tall phone screen the board would be cramped, so the game is laid out like a
- * landscape screen and turned to be read with the phone held sideways.
+ * Board size for the current window, and whether the game is played sideways:
+ * - `turned`: the board would be cramped across the screen's short side, so the game uses
+ *   its landscape layout. On a phone the game screen then locks to landscape (see GameView),
+ *   so the OS turns everything with it: status bar, dialogs and the keyboard.
+ * - `rotate`: the window is still portrait (web, or the moment before the phone turns), so
+ *   the landscape layout is drawn rotated 90° inside it.
  */
-export function useBoardSizing(info: VariantInfo): { turned: boolean; size: number } {
+export function useBoardSizing(info: VariantInfo): { turned: boolean; rotate: boolean; size: number } {
   const { width, height } = useWindowDimensions();
   const size = pitSizeFor(info, width - 32);
-  return { turned: height > width && size < CRAMPED, size };
+  // Phones can rotate the screen, so judge them by their short side; elsewhere (web) by the window.
+  const short = Platform.OS === 'web' ? width : Math.min(width, height);
+  const turned = (Platform.OS === 'web' ? height > width : true) && pitSizeFor(info, short - 32) < CRAMPED;
+  return { turned, rotate: turned && height > width, size };
 }

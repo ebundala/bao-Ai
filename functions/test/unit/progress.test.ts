@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { GameError, newGame, resign } from '../../src/logic';
-import { ONLINE_STAKE, PRO_LIFETIME, STARTER_COINS } from '@bao/engine';
+import { leaguePool, MIN_STAKE, PRO_LIFETIME, rakeOf, STARTER_COINS, winnings } from '@bao/engine';
 import {
   applyCoins,
   buyTheme,
+  adRewardsLeft,
   claimAdReward,
   coinsForEvent,
   claimDaily,
@@ -40,23 +41,23 @@ describe('elo', () => {
 
 describe('settleGame', () => {
   it('updates ratings (zero-sum), stats and coins for both players', () => {
-    const g = { ...resign(newGame('oware', 'a', 'b', T0, () => 0.1), 'a', T0), stake: ONLINE_STAKE }; // b (North) wins
+    const g = { ...resign(newGame('oware', 'a', 'b', T0, () => 0.1), 'a', T0), stake: 50 }; // b (North) wins
     const up = settleGame(g, [defaultProfile('a', T0), defaultProfile('b', T0)]);
     expect(up.ratingDelta).toEqual([-16, 16]);
     expect(up.profiles[0].ratings.oware).toBe(1184);
     expect(up.profiles[1].ratings.oware).toBe(1216);
     expect(up.profiles[1].stats.oware).toEqual({ played: 1, won: 1, drawn: 0 });
     expect(up.profiles[0].stats.oware).toEqual({ played: 1, won: 0, drawn: 0 });
-    // Winner takes all: both stakes.
-    expect(up.coins).toEqual([0, 2 * ONLINE_STAKE]);
+    // Winner takes both stakes less the 10% house cut: 100 - 10.
+    expect(up.coins).toEqual([0, 90]);
   });
 
   it('treats a draw as half a point', () => {
-    const g = { ...resign(newGame('kalah', 'a', 'b', T0, () => 0.1), 'a', T0), winner: 'draw' as const, stake: ONLINE_STAKE };
+    const g = { ...resign(newGame('kalah', 'a', 'b', T0, () => 0.1), 'a', T0), winner: 'draw' as const, stake: 50 };
     const up = settleGame(g, [defaultProfile('a', T0), defaultProfile('b', T0)]);
     expect(up.ratingDelta).toEqual([0, 0]);
-    // A draw hands each stake back.
-    expect(up.coins).toEqual([ONLINE_STAKE, ONLINE_STAKE]);
+    // A draw hands each stake back in full (no cut).
+    expect(up.coins).toEqual([50, 50]);
     expect(up.profiles[0].stats.kalah?.drawn).toBe(1);
   });
 
@@ -67,10 +68,17 @@ describe('settleGame', () => {
 });
 
 describe('online stake', () => {
-  it('starts players with enough for a few games and takes the stake only if they have it', () => {
+  it('starts players with ten games at the lowest table and takes the stake only if they have it', () => {
     expect(defaultWallet().coins).toBe(STARTER_COINS);
-    expect(takeStake({ ...defaultWallet(), coins: 7 }, ONLINE_STAKE, true).coins).toBe(2);
-    expect(code(() => takeStake({ ...defaultWallet(), coins: ONLINE_STAKE - 1 }, ONLINE_STAKE, true))).toBe('failed-precondition');
+    expect(STARTER_COINS / MIN_STAKE).toBe(10);
+    expect(takeStake({ ...defaultWallet(), coins: 17 }, MIN_STAKE, true).coins).toBe(7);
+    expect(code(() => takeStake({ ...defaultWallet(), coins: MIN_STAKE - 1 }, MIN_STAKE, true))).toBe('failed-precondition');
+  });
+
+  it('takes a 10% house cut, rounded up, from every pot and league pool', () => {
+    expect([10, 50, 200, 1000].map(winnings)).toEqual([18, 90, 360, 1800]);
+    expect(rakeOf(1)).toBe(1); // every paid game removes at least a coin
+    expect(leaguePool({ fee: 50, players: ['a', 'b', 'c'] })).toBe(135);
   });
 });
 
@@ -89,11 +97,28 @@ describe('names', () => {
 });
 
 describe('wallet', () => {
-  it('pays the daily bonus once per UTC day', () => {
-    const w = claimDaily({ ...defaultWallet(), coins: 0 }, T0);
-    expect(w.coins).toBe(50);
+  it('pays the daily bonus once per UTC day, more for each day of the streak', () => {
+    const day = 86_400_000;
+    let w = claimDaily({ ...defaultWallet(), coins: 0 }, T0);
+    expect([w.coins, w.streak]).toEqual([20, 1]);
     expect(code(() => claimDaily(w, T0 + 3_600_000))).toBe('failed-precondition');
-    expect(claimDaily(w, T0 + 86_400_000).coins).toBe(100);
+    const paid: number[] = [];
+    for (let d = 1; d < 9; d++) {
+      const before = w.coins;
+      w = claimDaily(w, T0 + d * day);
+      paid.push(w.coins - before);
+    }
+    // Days 2–9: the streak grows to 100 a day and stays there.
+    expect(paid).toEqual([30, 40, 50, 60, 80, 100, 100, 100]);
+    expect(w.streak).toBe(9);
+    // Missing a day starts over.
+    const back = claimDaily(w, T0 + 11 * day);
+    expect([back.coins - w.coins, back.streak]).toEqual([20, 1]);
+  });
+
+  it('doubles the daily bonus with Bao Pro', () => {
+    const w = claimDaily({ ...defaultWallet(), coins: 0, proUntil: T0 + 1000 }, T0);
+    expect(w.coins).toBe(40);
   });
 
   it('sells each board once, equips it, and needs enough coins', () => {
@@ -111,12 +136,24 @@ describe('wallet', () => {
 });
 
 describe('ad rewards', () => {
-  it('pays 25 coins up to 5 times per UTC day', () => {
-    let w = { ...defaultWallet(), coins: 0 };
-    for (let i = 0; i < 5; i++) w = claimAdReward(w, T0 + i);
-    expect(w.coins).toBe(125);
+  it('pays 20 coins up to 3 times per UTC day', () => {
+    let w = { ...defaultWallet(), coins: 100 };
+    for (let i = 0; i < 3; i++) w = claimAdReward(w, T0 + i);
+    expect(w.coins).toBe(160);
+    expect(adRewardsLeft(w, T0)).toEqual({ ads: 0, refills: 3 });
     expect(code(() => claimAdReward(w, T0 + 10))).toBe('failed-precondition');
-    expect(claimAdReward(w, T0 + 86_400_000).coins).toBe(150);
+    expect(claimAdReward(w, T0 + 86_400_000).coins).toBe(180);
+  });
+
+  it('gives a bigger refill instead when the player can’t afford the lowest table', () => {
+    let w = { ...defaultWallet(), coins: MIN_STAKE - 1 };
+    w = claimAdReward(w, T0);
+    expect(w.coins).toBe(MIN_STAKE - 1 + 50);
+    expect(adRewardsLeft(w, T0)).toEqual({ ads: 3, refills: 2 });
+    // Refills run out after 3 a day; then a broke player gets regular rewards.
+    let broke = { ...defaultWallet(), coins: 0 };
+    for (let i = 0; i < 3; i++) broke = { ...claimAdReward(broke, T0 + i), coins: 0 };
+    expect(claimAdReward(broke, T0 + 5).coins).toBe(20);
   });
 });
 
@@ -150,15 +187,18 @@ describe('bao pro', () => {
     expect(proUntilFromSubscriber(null)).toBeNull();
   });
 
-  it('unlocks every board while active, and falls back to classic after it lapses', () => {
+  it('gives the Pro board while active (not coin boards), and falls back to classic after it lapses', () => {
     const pro = { ...defaultWallet(), proUntil: T0 + 1000 };
-    const w = equipTheme(pro, 'gold', T0);
-    expect(w.equipped).toBe('gold');
-    expect(code(() => equipTheme({ ...pro, proUntil: T0 - 1 }, 'gold', T0))).toBe('failed-precondition');
+    const w = equipTheme(pro, 'baobab', T0);
+    expect(w.equipped).toBe('baobab');
+    // Coin boards are bought with coins, Pro or not; the Pro board can't be bought.
+    expect(code(() => equipTheme(pro, 'gold', T0))).toBe('failed-precondition');
+    expect(code(() => buyTheme({ ...pro, coins: 5000 }, 'baobab'))).toBe('failed-precondition');
+    expect(code(() => equipTheme({ ...pro, proUntil: T0 - 1 }, 'baobab', T0))).toBe('failed-precondition');
     expect(settleExpiredPro(w, T0 + 2000).equipped).toBe('classic');
-    expect(settleExpiredPro(w, T0).equipped).toBe('gold');
+    expect(settleExpiredPro(w, T0).equipped).toBe('baobab');
     // Boards bought with coins stay usable without Pro.
-    const bought = { ...w, owned: [...w.owned, 'gold' as const], proUntil: null };
+    const bought = { ...buyTheme({ ...w, coins: 1000 }, 'gold'), proUntil: null };
     expect(settleExpiredPro(bought, T0).equipped).toBe('gold');
   });
 });

@@ -1,4 +1,4 @@
-import type { Ticket, VariantId } from '@bao/engine';
+import { STAKE_TABLES, type Stake, type Ticket, type VariantId } from '@bao/engine';
 import { router, Stack } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -30,8 +30,10 @@ export default function OnlineLobby() {
   const [searching, setSearching] = useState(false);
   const [waited, setWaited] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const { short } = useStake();
-  const queued = useRef<VariantId | null>(null);
+  const [stake, setStake] = useState<Stake>(STAKE_TABLES[0]);
+  const { short } = useStake(stake);
+  // The queue (game and table) we're waiting in, to leave it again.
+  const queued = useRef<{ variant: VariantId; stake: number } | null>(null);
   // Only follow tickets written for this search, not leftovers from an old match.
   const waitingSince = useRef<number | null>(null);
   const latestTicket = useRef<Ticket | null>(null);
@@ -42,7 +44,7 @@ export default function OnlineLobby() {
   };
 
   const goToGame = (gameId: string) => {
-    track('online matched', { variant, waitedSeconds: Math.floor(waited / 1000) });
+    track('online matched', { variant, stake, waitedSeconds: Math.floor(waited / 1000) });
     queued.current = null;
     waitingSince.current = null;
     setSearching(false);
@@ -50,17 +52,17 @@ export default function OnlineLobby() {
   };
 
   const cancel = async () => {
-    const v = queued.current;
+    const q = queued.current;
     queued.current = null;
     waitingSince.current = null;
     setSearching(false);
-    if (v) await leaveQueue({ variant: v }).catch(() => {});
+    if (q) await leaveQueue(q).catch(() => {});
   };
 
   // Leave the queue if the screen closes while searching.
   useEffect(
     () => () => {
-      if (queued.current) leaveQueue({ variant: queued.current }).catch(() => {});
+      if (queued.current) leaveQueue(queued.current).catch(() => {});
     },
     [],
   );
@@ -91,9 +93,9 @@ export default function OnlineLobby() {
     setWaited(0);
     try {
       await ensureSignedIn();
-      queued.current = variant;
+      queued.current = { variant, stake };
       setSearching(true);
-      const res = await joinQueue({ variant });
+      const res = await joinQueue({ variant, stake });
       if (!res.waiting) goToGame(res.gameId);
       else {
         waitingSince.current = res.since;
@@ -129,7 +131,7 @@ export default function OnlineLobby() {
         </Text>
       </View>
 
-      {!searching && <StakeNote />}
+      {!searching && <StakeNote stake={stake} onChange={setStake} />}
       {searching ? (
         <>
           {waited >= BOT_OFFER_MS && <Btn tone="gold" size="lg" icon="play" label={tr('lobby.playBot')} onPress={playBot} />}
