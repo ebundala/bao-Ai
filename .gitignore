@@ -86,3 +86,7 @@ DerivedData/
 *.apk
 *.aab
 *.ipa
+
+# Cloud Functions secrets and per-project env files
+functions/.env*
+functions/.secret.local
