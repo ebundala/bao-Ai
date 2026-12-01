@@ -352,6 +352,7 @@ export function GameView(props: Props) {
         <View style={styles.backdrop}>
           <Pressable style={styles.cover} onPress={() => setMenuOpen(false)} accessibilityLabel={tr('game.close')} />
           <View style={[styles.menuCard, { backgroundColor: t.cardHi, borderColor: t.accent }]}>
+            <MenuX label={tr('game.close')} onPress={() => setMenuOpen(false)} />
             {resultHead}
             <Text style={[styles.menuTitle, { color: t.text }]} accessibilityLiveRegion="polite">{status}</Text>
             {notice ? <Text style={[styles.noticeSmall, { color: t.accent }]}>{notice}</Text> : null}
@@ -359,7 +360,6 @@ export function GameView(props: Props) {
               <CloseMenu.Provider value={() => setMenuOpen(false)}>
                 <View style={styles.menuItems}>
                   {toolbar}
-                  <GameButton label={tr('game.close')} onPress={() => setMenuOpen(false)} />
                 </View>
               </CloseMenu.Provider>
             </ButtonWidth.Provider>
@@ -424,6 +424,7 @@ export function GameView(props: Props) {
                 {/* Tapping outside the card closes the menu (a sibling, so buttons don't nest). */}
                 <Pressable style={styles.cover} onPress={close} accessibilityLabel={tr('game.close')} />
                 <View style={[styles.menuCard, { backgroundColor: t.cardHi, borderColor: t.accent }]}>
+                  <MenuX label={tr('game.close')} onPress={close} />
                   {over ? resultHead : null}
                   <Text style={[styles.menuTitle, { color: t.text }]}>{over ? status : tr('game.menu')}</Text>
                   {notice && over ? <Text style={[styles.noticeSmall, { color: t.accent }]}>{notice}</Text> : null}
@@ -438,7 +439,6 @@ export function GameView(props: Props) {
                             onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
                           />
                         )}
-                        <GameButton label={tr('game.close')} onPress={close} />
                       </View>
                     </CloseMenu.Provider>
                   </ButtonWidth.Provider>
@@ -456,6 +456,22 @@ export function GameView(props: Props) {
 
 export function ToolButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
   return <GameButton label={label} onPress={onPress} disabled={disabled} />;
+}
+
+/** Closes the menu: an ✕ in the card's top-right corner, apart from the game's own buttons. */
+function MenuX({ label, onPress }: { label: string; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={10}
+      style={({ pressed }) => [styles.menuX, { borderColor: t.accent, opacity: pressed ? 0.6 : 1 }]}
+    >
+      <Icon name="close" size={22} color={t.accent} stroke={3} />
+    </Pressable>
+  );
 }
 
 /** A game-screen button. All of them share one size so rows and columns line up. */
@@ -614,6 +630,19 @@ const styles = StyleSheet.create({
   ribbon: { marginTop: -12, paddingVertical: 6, paddingHorizontal: 26, borderRadius: 8, borderWidth: 3, borderColor: '#3A0F04', borderBottomWidth: 6 },
   ribbonText: { fontFamily: fonts.display, fontSize: 32, color: '#FFF4E0', letterSpacing: 2, textShadowColor: 'rgba(0,0,0,0.35)', textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 0 },
   menuCard: { borderWidth: 3, borderRadius: 22, padding: 16, gap: 10, alignItems: 'center', maxHeight: '100%' },
+  menuX: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    zIndex: 1,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.25)',
+  },
   menuTitle: { fontSize: 20, fontFamily: fonts.display, textAlign: 'center', maxWidth: MENU_W * 2 + MENU_GAP },
   menuItems: { flexDirection: 'row', flexWrap: 'wrap', gap: MENU_GAP, width: MENU_W * 2 + MENU_GAP },
   optionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' },
