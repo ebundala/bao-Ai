@@ -632,8 +632,8 @@ const styles = StyleSheet.create({
   menuCard: { borderWidth: 3, borderRadius: 22, padding: 16, gap: 10, alignItems: 'center', maxHeight: '100%' },
   menuX: {
     position: 'absolute',
-    top: 10,
-    right: 10,
+    top: 8,
+    right: 8,
     zIndex: 1,
     width: 38,
     height: 38,
@@ -643,7 +643,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'rgba(0, 0, 0, 0.25)',
   },
-  menuTitle: { fontSize: 20, fontFamily: fonts.display, textAlign: 'center', maxWidth: MENU_W * 2 + MENU_GAP },
+  // Room under the title keeps the corner ✕ clear of the first row of buttons.
+  menuTitle: { fontSize: 20, fontFamily: fonts.display, textAlign: 'center', marginTop: 4, marginBottom: 12, maxWidth: MENU_W * 2 + MENU_GAP },
   menuItems: { flexDirection: 'row', flexWrap: 'wrap', gap: MENU_GAP, width: MENU_W * 2 + MENU_GAP },
   optionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 12, marginTop: 8 },
