@@ -58,7 +58,7 @@ function PitView({ count, size, legal, selected, active, captured, square, label
         <View pointerEvents="none" style={[styles.floor, { borderRadius: square ? size * 0.12 : size / 2, backgroundColor: shade(b.pit, 0.1) }]} />
         <SeedDots count={count} size={size} />
         {count > 0 && (
-          <Text style={[styles.count, { color: b.seed, fontSize: Math.max(10, size / 5) }]}>{count}</Text>
+          <Text style={[styles.count, { color: b.seed, fontSize: Math.max(10, size / 5), bottom: -size * 0.1 }]}>{count}</Text>
         )}
       </Animated.View>
     </Pressable>
@@ -98,14 +98,13 @@ const styles = StyleSheet.create({
   pit: { flex: 1, alignItems: 'center', justifyContent: 'center', overflow: 'visible' },
   floor: { position: 'absolute', top: '20%', left: '9%', right: '9%', bottom: '5%' },
   dots: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
-  // A dark shadow keeps the number readable over a full pit.
+  // Sits low on the rim, below the seeds; a dark shadow keeps it readable over them.
   count: {
     position: 'absolute',
-    bottom: 2,
-    right: 6,
+    right: 4,
     fontFamily: fonts.display,
     textShadowColor: 'rgba(0,0,0,0.9)',
-    textShadowRadius: 3,
+    textShadowRadius: 4,
     textShadowOffset: { width: 0, height: 0 },
   },
 });
