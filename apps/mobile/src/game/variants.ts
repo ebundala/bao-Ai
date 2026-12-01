@@ -52,16 +52,21 @@ export const variantOrigin = (id: VariantId) => t(`variant.${id}.origin` as Stri
 export const variantBlurb = (id: VariantId) => t(`variant.${id}.blurb` as StringKey);
 
 /**
- * A Bao move option split for display: the direction as an arrow (drawn large on the
- * button), and the words, e.g. { arrow: '→', text: 'Sow' } or { arrow: '◀', text: 'Capture,
- * sow from the left' }. `flip` says the board is drawn turned 180°, so arrows match what the
- * player sees.
+ * A Bao move option split for display: an arrow (drawn large on the button) for what tells
+ * this option apart, and the words. `flip` says the board is drawn turned 180°, so arrows
+ * match what the player sees.
+ * - Sowing: the way the seeds go, e.g. { arrow: '→', text: 'Sow' }.
+ * - Capturing from the chosen end: that end, e.g. { arrow: '◀', text: 'Capture, sow from the left' }.
+ * - Both (a sowing that captures, with a free choice of end): options sowing the same way
+ *   differ only by the end, so the big arrow points at the end and the words carry the
+ *   sowing direction, e.g. { arrow: '◀', text: 'Sow →, then from the left' }.
  */
 export function moveParts(move: Move, state: GameState, flip = false): { arrow: string | null; text: string } {
   const parts: string[] = [];
-  let arrow: string | null = null;
+  let sowArrow: string | null = null;
   const me = state.toMove;
   const namua = state.variant === 'bao-kiswahili' && state.stores[me] > 0;
+  const left = move.kichwa ? (move.kichwa === 'L') !== flip : null;
   if (move.dir) {
     const { pitX, pitY, ringToPit, pitToRing, nyumbaPit } = baoBoard;
     const next = ringToPit(me, pitToRing(move.pit) + move.dir);
@@ -70,24 +75,23 @@ export function moveParts(move: Move, state: GameState, flip = false): { arrow: 
     const dx = sign * (pitX(next) - pitX(move.pit));
     const dy = sign * (pitY(next) - pitY(move.pit));
     // Higher y is drawn nearer the top of the screen.
-    arrow = dx > 0 ? '→' : dx < 0 ? '←' : dy > 0 ? '↑' : '↓';
+    sowArrow = dx > 0 ? '→' : dx < 0 ? '←' : dy > 0 ? '↑' : '↓';
     const tax = namua && move.pit === nyumbaPit(me) && nyumbaWorks(state, me);
-    parts.push(t(tax ? 'move.tax' : 'move.sow', { arrow: '' }).trim());
+    // With an end to choose as well, the words say which way the sowing goes.
+    parts.push(t(tax ? 'move.tax' : 'move.sow', { arrow: left === null ? '' : sowArrow }).trim());
+    if (left !== null) parts.push(t(left ? 'move.thenLeft' : 'move.thenRight'));
   } else {
     parts.push(t('move.capture'));
-  }
-  if (move.kichwa) {
-    const left = (move.kichwa === 'L') !== flip;
-    parts.push(t(left ? 'move.fromLeft' : 'move.fromRight'));
-    // A capture is sown from one end of the front row: point at that end.
-    arrow ??= left ? '◀' : '▶';
+    if (left !== null) parts.push(t(left ? 'move.fromLeft' : 'move.fromRight'));
   }
   if (move.safari) parts.push(t('move.safari'));
+  // A capture is sown from one end of the front row: point at that end.
+  const arrow = left === null ? sowArrow : left ? '◀' : '▶';
   return { arrow, text: parts.join(', ') };
 }
 
 /** The whole option as one line, e.g. "Sow →" (for screen readers). */
 export function moveLabel(move: Move, state: GameState, flip = false): string {
   const { arrow, text } = moveParts(move, state, flip);
-  return arrow && move.dir ? `${text} ${arrow}` : text;
+  return arrow && move.dir && !move.kichwa ? `${text} ${arrow}` : text;
 }

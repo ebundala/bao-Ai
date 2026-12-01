@@ -171,6 +171,8 @@ export const en = {
   'move.capture': 'Capture',
   'move.fromLeft': 'sow from the left',
   'move.fromRight': 'sow from the right',
+  'move.thenLeft': 'then from the left',
+  'move.thenRight': 'then from the right',
   'move.safari': 'safari',
   'notice.lostYourNyumba': '{who} lost your nyumba',
   'notice.lostTheirNyumba': '{who} lost their nyumba',

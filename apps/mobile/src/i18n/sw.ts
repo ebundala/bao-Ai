@@ -173,6 +173,8 @@ export const sw: Record<StringKey, string> = {
   'move.capture': 'Kula',
   'move.fromLeft': 'panda kuanzia kushoto',
   'move.fromRight': 'panda kuanzia kulia',
+  'move.thenLeft': 'kisha kuanzia kushoto',
+  'move.thenRight': 'kisha kuanzia kulia',
   'move.safari': 'safari',
   'notice.lostYourNyumba': '{who} umepoteza nyumba yako',
   'notice.lostTheirNyumba': '{who} amepoteza nyumba yake',
