@@ -4,15 +4,16 @@
 #   scripts/build-android-local.sh production  store AAB, all architectures
 #
 # Limits (override with env vars):
-#   BUILD_MEM=5G    hard memory cap: if exceeded only the build is killed, not the desktop
-#   BUILD_CPUS=0-3  cores the build may use; ninja starts cores+2 C++ compiles, each ~300 MB+
+#   BUILD_MEM=6G    hard memory cap (plus up to BUILD_SWAP of swap): if exceeded only the build is killed
+#   BUILD_CPUS=0-2  cores the build may use; ninja starts cores+2 C++ compiles, each ~300 MB+
 # Gradle/Kotlin heap limits live in ~/.gradle/gradle.properties.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 profile="${1:-preview}"
-mem="${BUILD_MEM:-5G}"
-cpus="${BUILD_CPUS:-0-3}"
+mem="${BUILD_MEM:-6G}"
+swap="${BUILD_SWAP:-3G}"
+cpus="${BUILD_CPUS:-0-2}"
 
 if [[ "$profile" == "production" ]]; then
   out="builds/bao-production.aab"
@@ -33,6 +34,6 @@ export EAS_LOCAL_BUILD_WORKINGDIR="$work"
 export TMPDIR="$tmp"
 export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Djava.io.tmpdir=$tmp"
 
-exec systemd-run --user --scope --quiet -p MemoryMax="$mem" -p MemorySwapMax=1G \
+exec systemd-run --user --scope --quiet -p MemoryMax="$mem" -p MemorySwapMax="$swap" \
   taskset -c "$cpus" \
   npx eas-cli@latest build --platform android --profile "$profile" --local --non-interactive --output "$out"
