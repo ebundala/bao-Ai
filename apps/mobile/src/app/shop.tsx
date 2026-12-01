@@ -1,9 +1,9 @@
 import { AD_REWARD, MIN_STAKE, REFILL_REWARD, THEMES, ThemeId } from '@bao/engine';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { memo, ReactNode, useEffect, useRef, useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { Easing, FadeInLeft, FadeInRight, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Pit } from '@/components/Pit';
 import { BOARD_COLORS } from '@/game/themes';
 import { useT } from '@/i18n';
@@ -21,7 +21,7 @@ import { useStake } from '@/components/Stake';
 const IDS = Object.keys(THEMES) as ThemeId[];
 
 /** A strip of the board's pits in its own colours, on its own wood. */
-function Preview({ id }: { id: ThemeId }) {
+const Preview = memo(function Preview({ id }: { id: ThemeId }) {
   const c = BOARD_COLORS[id];
   return (
     <BoardColorsOverride.Provider value={c}>
@@ -32,7 +32,7 @@ function Preview({ id }: { id: ThemeId }) {
       </LinearGradient>
     </BoardColorsOverride.Provider>
   );
-}
+});
 
 /** A coin bag: a gold bag with a coin on its front. */
 function CoinBag() {
@@ -53,8 +53,28 @@ const TAB_GAP = 6;
 const TAB_MS = 240;
 const ease = Easing.inOut(Easing.cubic);
 
-/** Tab content slides in from the side of the tab it came from. */
-const tabEntering = (tab: Tab) => (tab === 'coins' ? FadeInRight : FadeInLeft).duration(TAB_MS).easing(ease);
+/**
+ * Both tabs stay built (the boards are many animated pits: rebuilding them on every switch
+ * dropped frames); the chosen one is shown and slides in from the side of its tab.
+ */
+function TabBody({ shown, from, children }: { shown: boolean; from: 1 | -1; children: ReactNode }) {
+  const progress = useSharedValue(1);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    if (!shown) return;
+    progress.value = 0;
+    progress.value = withTiming(1, { duration: TAB_MS, easing: ease });
+  }, [shown, progress]);
+  const style = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [{ translateX: (1 - progress.value) * 28 * from }],
+  }));
+  return <Animated.View style={[styles.tabBody, style, !shown && styles.hidden]}>{children}</Animated.View>;
+}
 
 /** The two halves of the shop, as tabs under Bao Pro. A gold pill slides to the chosen one. */
 function Tabs({ tab, onChange }: { tab: Tab; onChange: (tab: Tab) => void }) {
@@ -190,8 +210,8 @@ export default function ShopScreen() {
       )}
 
       <Tabs tab={tab} onChange={setTab} />
-      <Animated.View key={tab} entering={tabEntering(tab)} style={styles.tabBody}>
-      {tab === 'boards' && IDS.map((id) => {
+      <TabBody shown={tab === 'boards'} from={-1}>
+      {IDS.map((id) => {
         const has = usable(id);
         const proBoard = !!THEMES[id].pro;
         const viaPro = has && !owned.has(id);
@@ -229,9 +249,9 @@ export default function ShopScreen() {
           </Panel>
         );
       })}
-
-      {tab === 'coins' &&
-        (online && (m.adsReady || m.items.length > 0) ? (
+      </TabBody>
+      <TabBody shown={tab === 'coins'} from={1}>
+        {online && (m.adsReady || m.items.length > 0) ? (
           <Panel>
             {m.adsReady && (
               <Btn tone="blue" size="md" disabled={shopBusy} onPress={() => run(m.watchAdForCoins)} a11yLabel={`${tr('shop.watchAd')}, +${adReward}`} faceStyle={styles.rowFace}>
@@ -246,8 +266,8 @@ export default function ShopScreen() {
           <Panel>
             <Body muted style={{ textAlign: 'center' }}>{tr('shop.noBags')}</Body>
           </Panel>
-        ))}
-      </Animated.View>
+        )}
+      </TabBody>
     </Screen>
   );
 }
@@ -269,6 +289,7 @@ const styles = StyleSheet.create({
   tabs: { flexDirection: 'row', gap: TAB_GAP, padding: TAB_PAD, borderRadius: 18, backgroundColor: '#1A0F2E', borderWidth: 2, borderColor: '#4B2C78', marginTop: 4 },
   tab: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 46, borderRadius: 13 },
   tabBody: { gap: 14 },
+  hidden: { display: 'none' },
   tabPill: { position: 'absolute', top: TAB_PAD, bottom: TAB_PAD, left: TAB_PAD, borderRadius: 13, backgroundColor: '#FFC93C', boxShadow: '0px 3px 0px #B7791F' },
   tabText: { fontFamily: fonts.display, fontSize: 18 },
   bag: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
