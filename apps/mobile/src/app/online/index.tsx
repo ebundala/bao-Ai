@@ -48,7 +48,7 @@ export default function OnlineLobby() {
     queued.current = null;
     waitingSince.current = null;
     setSearching(false);
-    router.replace({ pathname: '/online/[gameId]', params: { gameId } });
+    router.replace({ pathname: '/online/[gameId]', params: { gameId, variant } });
   };
 
   const cancel = async () => {

@@ -123,6 +123,15 @@ export function GameView(props: Props) {
   }, [over]); // eslint-disable-line react-hooks/exhaustive-deps
   // Tall phone screens turn the whole game 90°, to be played with the phone held sideways.
   const { turned, rotate, size: fittedSize } = useBoardSizing(info);
+  // On a phone the screen turns to landscape: until it has, show only the backdrop rather than
+  // the board drawn sideways. If it never turns (orientation locked by the system), draw anyway.
+  const [turnTimedOut, setTurnTimedOut] = useState(false);
+  useEffect(() => {
+    if (!rotate || Platform.OS === 'web') return;
+    const id = setTimeout(() => setTurnTimedOut(true), 1500);
+    return () => clearTimeout(id);
+  }, [rotate]);
+  const waitingToTurn = rotate && Platform.OS !== 'web' && !turnTimedOut;
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const top: Player = bottom === 0 ? 1 : 0;
@@ -380,7 +389,7 @@ export function GameView(props: Props) {
     <View style={styles.fill} onLayout={(e) => setArea(e.nativeEvent.layout)}>
       <Stack.Screen options={{ orientation: 'landscape', headerShown: false, statusBarHidden: true }} />
       <Backdrop sky="board" />
-      {area && (
+      {area && !waitingToTurn && (
         <View style={rotate ? undefined : [styles.safeStage, { top: inset.top, left: inset.left, width: stageW, height: stageH }]}>
         <Turned width={stageW} height={stageH} rotate={rotate}>
           <View style={styles.stage}>

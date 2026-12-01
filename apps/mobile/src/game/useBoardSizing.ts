@@ -18,8 +18,16 @@ const CRAMPED = 56;
 export function useBoardSizing(info: VariantInfo): { turned: boolean; rotate: boolean; size: number } {
   const { width, height } = useWindowDimensions();
   const size = pitSizeFor(info, width - 32);
+  const turned = isTurned(info, width, height);
+  return { turned, rotate: turned && height > width, size };
+}
+
+/**
+ * Whether the game is played sideways in a width × height window. The navigator asks this
+ * when opening a game, so the screen turns as it opens rather than after the board is drawn.
+ */
+export function isTurned(info: VariantInfo, width: number, height: number): boolean {
   // Phones can rotate the screen, so judge them by their short side; elsewhere (web) by the window.
   const short = Platform.OS === 'web' ? width : Math.min(width, height);
-  const turned = (Platform.OS === 'web' ? height > width : true) && pitSizeFor(info, short - 32) < CRAMPED;
-  return { turned, rotate: turned && height > width, size };
+  return (Platform.OS === 'web' ? height > width : true) && pitSizeFor(info, short - 32) < CRAMPED;
 }
