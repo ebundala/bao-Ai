@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GameError, newGame, resign } from '../../src/logic';
-import { BoardDef, coinsForProduct, DEFAULT_BOARDS, leaguePool, MIN_STAKE, parseBoards, PRO_LIFETIME, rakeOf, STARTER_COINS, winnings } from '@bao/engine';
+import { BoardDef, coinsForProduct, DEFAULT_BOARDS, leaguePool, minStake, parseBoards, PRO_LIFETIME, rakeOf, DEFAULT_SETTINGS, winnings } from '@bao/engine';
 import {
   applyCoins,
   buyTheme,
@@ -69,14 +69,14 @@ describe('settleGame', () => {
 
 describe('online stake', () => {
   it('starts players with ten games at the lowest table and takes the stake only if they have it', () => {
-    expect(defaultWallet().coins).toBe(STARTER_COINS);
-    expect(STARTER_COINS / MIN_STAKE).toBe(10);
-    expect(takeStake({ ...defaultWallet(), coins: 17 }, MIN_STAKE, true).coins).toBe(7);
-    expect(code(() => takeStake({ ...defaultWallet(), coins: MIN_STAKE - 1 }, MIN_STAKE, true))).toBe('failed-precondition');
+    expect(defaultWallet().coins).toBe(DEFAULT_SETTINGS.starterCoins);
+    expect(DEFAULT_SETTINGS.starterCoins / minStake()).toBe(10);
+    expect(takeStake({ ...defaultWallet(), coins: 17 }, minStake(), true).coins).toBe(7);
+    expect(code(() => takeStake({ ...defaultWallet(), coins: minStake() - 1 }, minStake(), true))).toBe('failed-precondition');
   });
 
   it('takes a 10% house cut, rounded up, from every pot and league pool', () => {
-    expect([10, 50, 200, 1000].map(winnings)).toEqual([18, 90, 360, 1800]);
+    expect([10, 50, 200, 1000].map((stake) => winnings(stake))).toEqual([18, 90, 360, 1800]);
     expect(rakeOf(1)).toBe(1); // every paid game removes at least a coin
     expect(leaguePool({ fee: 50, players: ['a', 'b', 'c'] })).toBe(135);
   });
@@ -223,9 +223,9 @@ describe('ad rewards', () => {
   });
 
   it('gives a bigger refill instead when the player can’t afford the lowest table', () => {
-    let w = { ...defaultWallet(), coins: MIN_STAKE - 1 };
+    let w = { ...defaultWallet(), coins: minStake() - 1 };
     w = claimAdReward(w, T0);
-    expect(w.coins).toBe(MIN_STAKE - 1 + 50);
+    expect(w.coins).toBe(minStake() - 1 + 50);
     expect(adRewardsLeft(w, T0)).toEqual({ ads: 3, refills: 2 });
     // Refills run out after 3 a day; then a broke player gets regular rewards.
     let broke = { ...defaultWallet(), coins: 0 };

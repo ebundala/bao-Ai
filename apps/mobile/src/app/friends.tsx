@@ -1,4 +1,4 @@
-import { STAKE_TABLES, type Stake, type VariantId } from '@bao/engine';
+import { type VariantId } from '@bao/engine';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -11,7 +11,8 @@ import { registerForPush } from '@/online/push';
 import { shareInvite } from '@/online/share';
 import { fonts, useTheme } from '@/theme';
 import { Body, Btn, Chip, codeField, Heading, Panel, Screen } from '@/ui';
-import { StakeNote } from '@/components/Stake';
+import { StakeNote, useTable } from '@/components/Stake';
+import { useSettings } from '@/online/account';
 
 export default function FriendsScreen() {
   const t = useTheme();
@@ -23,7 +24,8 @@ export default function FriendsScreen() {
   );
   const [code, setCode] = useState<string | null>(params.code ?? null);
   // Each player's stake for the game (the friend pays it on joining).
-  const [stake, setStake] = useState<Stake>(STAKE_TABLES[0]);
+  const [picked, setStake] = useState(useSettings().stakeTables[0]!);
+  const stake = useTable(picked);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shared, setShared] = useState<string | null>(null);

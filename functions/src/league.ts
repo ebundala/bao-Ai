@@ -1,13 +1,13 @@
 import {
+  DEFAULT_SETTINGS,
+  GameSettings,
   League,
-  LEAGUE_DAYS,
-  LEAGUE_FEES,
-  LEAGUE_MAX_PLAYERS,
-  LEAGUE_MIN_PLAYERS,
   LeagueFixture,
   leaguePool,
   leaguePrizeTable,
   leagueStandings,
+  leagueTerms,
+  leagueTermsOf,
   Winner,
 } from '@bao/engine';
 import { GameError, isVariant } from './logic';
@@ -20,16 +20,25 @@ export interface LeagueInput {
 }
 
 /** Checks what a host asked for. */
-export function validateLeague(raw: Record<string, unknown>): LeagueInput {
+export function validateLeague(raw: Record<string, unknown>, s: GameSettings = DEFAULT_SETTINGS): LeagueInput {
   const name = typeof raw.name === 'string' ? raw.name.trim().replace(/\s+/g, ' ') : '';
   if (name.length < 2 || name.length > 30) throw new GameError('invalid-argument', 'League names are 2 to 30 characters');
   if (!isVariant(raw.variant)) throw new GameError('invalid-argument', 'Unknown variant');
-  if (!LEAGUE_FEES.includes(raw.fee as never)) throw new GameError('invalid-argument', 'Pick one of the entry fees');
-  if (!LEAGUE_DAYS.includes(raw.days as never)) throw new GameError('invalid-argument', 'Pick how long the league runs');
+  if (!s.leagueFees.includes(raw.fee as never)) throw new GameError('invalid-argument', 'Pick one of the entry fees');
+  if (!s.leagueDays.includes(raw.days as never)) throw new GameError('invalid-argument', 'Pick how long the league runs');
   return { name, variant: raw.variant, fee: raw.fee as number, days: raw.days as number };
 }
 
-export function newLeague(id: string, code: string, host: string, hostName: string, input: LeagueInput, now: number): League {
+/** A new league keeps the cut, prize split and points in the settings when it's created. */
+export function newLeague(
+  id: string,
+  code: string,
+  host: string,
+  hostName: string,
+  input: LeagueInput,
+  now: number,
+  s: GameSettings = DEFAULT_SETTINGS,
+): League {
   return {
     id,
     ...input,
@@ -43,14 +52,15 @@ export function newLeague(id: string, code: string, host: string, hostName: stri
     endsAt: null,
     fixtures: [],
     prizes: null,
+    terms: leagueTerms(s),
   };
 }
 
-export function joinLeague(league: League | undefined, uid: string, name: string): League {
+export function joinLeague(league: League | undefined, uid: string, name: string, s: GameSettings = DEFAULT_SETTINGS): League {
   if (!league) throw new GameError('not-found', 'No league with that code');
   if (league.players.includes(uid)) throw new GameError('failed-precondition', 'You’re already in this league');
   if (league.status !== 'open') throw new GameError('failed-precondition', 'That league has already started');
-  if (league.players.length >= LEAGUE_MAX_PLAYERS) throw new GameError('failed-precondition', 'That league is full');
+  if (league.players.length >= s.leagueMaxPlayers) throw new GameError('failed-precondition', 'That league is full');
   return { ...league, players: [...league.players, uid], names: { ...league.names, [uid]: name } };
 }
 
@@ -75,12 +85,12 @@ export function cancelLeague(league: League): { league: League; refunds: Record<
 }
 
 /** The host starts the league: everyone plays everyone once, in a mixed-up order. */
-export function startLeague(league: League | undefined, uid: string, now: number, random = Math.random): League {
+export function startLeague(league: League | undefined, uid: string, now: number, random = Math.random, s: GameSettings = DEFAULT_SETTINGS): League {
   if (!league) throw new GameError('not-found', 'No such league');
   if (league.host !== uid) throw new GameError('permission-denied', 'Only the host can start the league');
   if (league.status !== 'open') throw new GameError('failed-precondition', 'The league has already started');
-  if (league.players.length < LEAGUE_MIN_PLAYERS) {
-    throw new GameError('failed-precondition', `A league needs at least ${LEAGUE_MIN_PLAYERS} players`);
+  if (league.players.length < s.leagueMinPlayers) {
+    throw new GameError('failed-precondition', `A league needs at least ${s.leagueMinPlayers} players`);
   }
   const fixtures: LeagueFixture[] = [];
   const ps = league.players;
@@ -127,12 +137,12 @@ export function finishLeague(league: League): League {
 }
 
 /**
- * 1st, 2nd and 3rd share the pool (50/30/20). Players level on points and wins share the
+ * The top places share the pool by the league's prize split (50/30/20 by default). Players level on points and wins share the
  * prizes of the places they cover; any odd coin goes to whoever joined first.
  */
 export function leaguePrizes(league: League): Record<string, number> {
   const table = leagueStandings(league);
-  const prizes = leaguePrizeTable(leaguePool(league));
+  const prizes = leaguePrizeTable(leaguePool(league), leagueTermsOf(league).prizes);
   const out: Record<string, number> = Object.fromEntries(league.players.map((p) => [p, 0]));
   for (let i = 0; i < table.length && i < prizes.length; ) {
     let j = i;

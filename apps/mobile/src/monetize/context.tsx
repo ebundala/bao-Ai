@@ -1,4 +1,4 @@
-import { AD_REWARD, isProActive } from '@bao/engine';
+import { isProActive } from '@bao/engine';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { t } from '@/i18n';
 import { track } from '@/monitoring/analytics';
@@ -49,7 +49,7 @@ const MonetizeContext = createContext<Monetize>({
 });
 
 export function MonetizeProvider({ children }: { children: ReactNode }) {
-  const { uid, wallet } = useAccount();
+  const { uid, wallet, settings } = useAccount();
   const [adsReady, setAdsReady] = useState(false);
   const [storePro, setStorePro] = useState(false);
   const [items, setItems] = useState<StoreItem[]>([]);
@@ -110,9 +110,8 @@ export function MonetizeProvider({ children }: { children: ReactNode }) {
 
   const watchAdForCoins = useCallback(async () => {
     if (!(await showRewarded())) return t('shop.adClosed');
-    const { coins, reward, left, refillsLeft } = await claimAdReward({});
+    const { coins, reward, refill = false, left, refillsLeft } = await claimAdReward({});
     // A broke player's ad is a refill (shown as such); otherwise a regular reward.
-    const refill = reward > AD_REWARD;
     track('ad reward', { reward, refill, left, refillsLeft });
     return refill ? t('shop.refillReward', { reward, coins }) : t('shop.adReward', { reward, coins, left });
   }, []);
@@ -129,9 +128,10 @@ export function MonetizeProvider({ children }: { children: ReactNode }) {
     return t(pro ? 'pro.restored' : 'shop.nothingToRestore');
   }, [syncPro]);
 
+  const { adsEveryGames, adsMinGapMinutes } = settings;
   const afterGame = useCallback(() => {
-    if (!isPro) maybeShowInterstitial();
-  }, [isPro]);
+    if (!isPro) maybeShowInterstitial({ everyGames: adsEveryGames, minGapMs: adsMinGapMinutes * 60_000 });
+  }, [isPro, adsEveryGames, adsMinGapMinutes]);
 
   return (
     <MonetizeContext.Provider

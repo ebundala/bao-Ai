@@ -1,6 +1,7 @@
-import { CHAT_EMOJI, CHAT_MAX_LENGTH, QUICK_CHATS } from '@bao/engine';
+import { CHAT_EMOJI, QUICK_CHATS } from '@bao/engine';
 import { ComponentRef, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSettings } from '@/online/account';
 import type { ChatEntry } from '@/online/api';
 import type { Chat } from '@/online/useChat';
 import { StringKey, useT } from '@/i18n';
@@ -66,6 +67,7 @@ export function ChatPanel({ chat, width, height }: { chat: Chat; width: number; 
   const t = useTheme();
   const tr = useT();
   const text = useChatText();
+  const settings = useSettings();
   const [draft, setDraft] = useState('');
   const list = useRef<ComponentRef<typeof ScrollView>>(null);
   useEffect(() => {
@@ -148,7 +150,7 @@ export function ChatPanel({ chat, width, height }: { chat: Chat; width: number; 
             onSubmitEditing={sendDraft}
             placeholder={tr('chat.placeholder')}
             placeholderTextColor={t.muted}
-            maxLength={CHAT_MAX_LENGTH}
+            maxLength={settings.chatMaxLength}
             returnKeyType="send"
             style={[styles.input, { color: t.text, borderColor: t.border, backgroundColor: t.bgDeep }]}
           />

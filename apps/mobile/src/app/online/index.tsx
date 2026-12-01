@@ -1,4 +1,4 @@
-import { STAKE_TABLES, type Stake, type Ticket, type VariantId } from '@bao/engine';
+import { type Ticket, type VariantId } from '@bao/engine';
 import { router, Stack } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -11,7 +11,8 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-import { StakeNote, useStake } from '@/components/Stake';
+import { StakeNote, useStake, useTable } from '@/components/Stake';
+import { useSettings } from '@/online/account';
 import { VARIANTS, variantInfo } from '@/game/variants';
 import { useT } from '@/i18n';
 import { track } from '@/monitoring/analytics';
@@ -21,7 +22,6 @@ import { fonts, useTheme } from '@/theme';
 import { Btn, Chip, Icon, Label, Screen } from '@/ui';
 
 /** After this long without an opponent, offer a game against the computer. */
-const BOT_OFFER_MS = 30_000;
 
 export default function OnlineLobby() {
   const t = useTheme();
@@ -30,7 +30,9 @@ export default function OnlineLobby() {
   const [searching, setSearching] = useState(false);
   const [waited, setWaited] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [stake, setStake] = useState<Stake>(STAKE_TABLES[0]);
+  const settings = useSettings();
+  const [picked, setStake] = useState(settings.stakeTables[0]!);
+  const stake = useTable(picked);
   const { short } = useStake(stake);
   // The queue (game and table) we're waiting in, to leave it again.
   const queued = useRef<{ variant: VariantId; stake: number } | null>(null);
@@ -134,7 +136,7 @@ export default function OnlineLobby() {
       {!searching && <StakeNote stake={stake} onChange={setStake} />}
       {searching ? (
         <>
-          {waited >= BOT_OFFER_MS && <Btn tone="gold" size="lg" icon="play" label={tr('lobby.playBot')} onPress={playBot} />}
+          {waited >= settings.botOfferSeconds * 1000 && <Btn tone="gold" size="lg" icon="play" label={tr('lobby.playBot')} onPress={playBot} />}
           <Btn tone="ghost" size="md" label={tr('lobby.cancel')} onPress={cancel} />
         </>
       ) : (

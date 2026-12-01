@@ -94,7 +94,7 @@ export default function OnlineGameScreen() {
       const pot =
         game.winner === 'draw'
           ? tr('game.potBack')
-          : tr(game.winner === seat ? 'game.potWon' : 'game.potLost', { n: game.winner === seat ? winnings(game.stake) : game.stake });
+          : tr(game.winner === seat ? 'game.potWon' : 'game.potLost', { n: game.winner === seat ? winnings(game.stake, game.rake) : game.stake });
       status = `${status} · ${pot}`;
     }
   } else if (g.animating) {

@@ -1,3 +1,4 @@
+import { DEFAULT_SETTINGS as D } from '@bao/engine';
 import { describe, expect, it } from 'vitest';
 import { playbackMs } from '@bao/engine';
 import {
@@ -6,7 +7,6 @@ import {
   claimTimeout,
   CODE_ALPHABET,
   GameError,
-  INVITE_TTL_MS,
   inviteCodeFree,
   makeInviteCode,
   newInvite,
@@ -16,8 +16,6 @@ import {
   pairOrWait,
   resign,
   sanitizeMove,
-  TICKET_TTL_MS,
-  TURN_MS,
 } from '../../src/logic';
 
 const T0 = 1_700_000_000_000;
@@ -38,7 +36,7 @@ describe('newGame', () => {
     const g = game();
     expect(g.players).toEqual(['alice', 'bob']);
     expect(newGame('kalah', 'alice', 'bob', T0, () => 0.9).players).toEqual(['bob', 'alice']);
-    expect(g.turnDeadline).toBe(T0 + TURN_MS);
+    expect(g.turnDeadline).toBe(T0 + D.turnSeconds * 1000);
     expect(g.seq).toBe(0);
   });
 
@@ -55,7 +53,7 @@ describe('applySubmittedMove', () => {
     expect(g.lastMove).toEqual({ pit: 0 });
     expect(g.lastEvents.length).toBeGreaterThan(0);
     // The next player's clock starts once they've watched the move play out.
-    expect(g.turnDeadline).toBe(T0 + 1000 + playbackMs(g.lastEvents) + TURN_MS);
+    expect(g.turnDeadline).toBe(T0 + 1000 + playbackMs(g.lastEvents) + D.turnSeconds * 1000);
     expect(playbackMs(g.lastEvents)).toBeGreaterThan(0);
   });
 
@@ -64,7 +62,7 @@ describe('applySubmittedMove', () => {
     expect(code(() => applySubmittedMove(game(), 'bob', { pit: 6 }, 0, T0))).toBe('failed-precondition');
     expect(code(() => applySubmittedMove(game(), 'alice', { pit: 0 }, 3, T0))).toBe('aborted');
     expect(code(() => applySubmittedMove(game(), 'alice', { pit: 7 }, 0, T0))).toBe('invalid-argument');
-    expect(code(() => applySubmittedMove(game(), 'alice', { pit: 0 }, 0, T0 + TURN_MS + 1))).toBe('failed-precondition');
+    expect(code(() => applySubmittedMove(game(), 'alice', { pit: 0 }, 0, T0 + D.turnSeconds * 1000 + 1))).toBe('failed-precondition');
   });
 
   it('marks the game finished when the engine declares a winner', () => {
@@ -102,8 +100,8 @@ describe('resign and timeout', () => {
   });
 
   it('a timeout can only be claimed after the deadline and goes against the mover', () => {
-    expect(code(() => claimTimeout(game(), T0 + TURN_MS))).toBe('failed-precondition');
-    const g = claimTimeout(game(), T0 + TURN_MS + 1);
+    expect(code(() => claimTimeout(game(), T0 + D.turnSeconds * 1000))).toBe('failed-precondition');
+    const g = claimTimeout(game(), T0 + D.turnSeconds * 1000 + 1);
     expect(g.winner).toBe(1); // South (alice) was to move
     expect(g.endReason).toBe('timeout');
   });
@@ -117,9 +115,9 @@ describe('pairOrWait', () => {
 
   it('never matches a player with themselves and ignores stale tickets', () => {
     expect(pairOrWait({ uid: 'a', since: T0 }, 'a', T0 + 10).kind).toBe('wait');
-    expect(pairOrWait({ uid: 'a', since: T0 }, 'b', T0 + TICKET_TTL_MS + 1)).toEqual({
+    expect(pairOrWait({ uid: 'a', since: T0 }, 'b', T0 + D.matchmakingSeconds * 1000 + 1)).toEqual({
       kind: 'wait',
-      ticket: { uid: 'b', since: T0 + TICKET_TTL_MS + 1 },
+      ticket: { uid: 'b', since: T0 + D.matchmakingSeconds * 1000 + 1 },
     });
   });
 });
@@ -145,15 +143,15 @@ describe('invites', () => {
     expect(code(() => checkJoin(null, 'friend', T0))).toBe('not-found');
     expect(code(() => checkJoin(inv, 'host', T0))).toBe('failed-precondition');
     expect(code(() => checkJoin({ ...inv, gameId: 'g1' }, 'friend', T0))).toBe('failed-precondition');
-    expect(code(() => checkJoin(inv, 'friend', T0 + INVITE_TTL_MS + 1))).toBe('failed-precondition');
+    expect(code(() => checkJoin(inv, 'friend', T0 + D.inviteHours * 3_600_000 + 1))).toBe('failed-precondition');
   });
 
   it('only reuses codes of expired, unused invites', () => {
     const inv = newInvite('ABCDEF', 'oware', 'host', T0, 10);
     expect(inviteCodeFree(null, T0)).toBe(true);
     expect(inviteCodeFree(inv, T0 + 1)).toBe(false);
-    expect(inviteCodeFree(inv, T0 + INVITE_TTL_MS + 1)).toBe(true);
-    expect(inviteCodeFree({ ...inv, gameId: 'g' }, T0 + INVITE_TTL_MS + 1)).toBe(false);
+    expect(inviteCodeFree(inv, T0 + D.inviteHours * 3_600_000 + 1)).toBe(true);
+    expect(inviteCodeFree({ ...inv, gameId: 'g' }, T0 + D.inviteHours * 3_600_000 + 1)).toBe(false);
   });
 });
 

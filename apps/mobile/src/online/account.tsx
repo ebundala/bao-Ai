@@ -1,8 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { BoardDef, BoardLook, boardLook, DEFAULT_BOARDS, DEFAULT_THEME, findBoard, isProActive, parseBoards, Profile, ThemeId, Wallet } from '@bao/engine';
+import { BoardDef, BoardLook, boardLook, DEFAULT_BOARDS, DEFAULT_SETTINGS, DEFAULT_THEME, findBoard, GameSettings, isProActive, parseSettings, parseBoards, Profile, ThemeId, Wallet } from '@bao/engine';
 import { createContext, ReactNode, useContext, useEffect, useMemo, useState } from 'react';
 import { prefetchTextures } from '@/components/WoodSurface';
-import { watchBoards, watchProfile, watchWallet } from './api';
+import { watchBoards, watchProfile, watchSettings, watchWallet } from './api';
 import { identify } from '@/monitoring/analytics';
 import { setCrashUser } from '@/monitoring/sentry';
 import { onIdTokenChanged } from 'firebase/auth';
@@ -30,6 +30,8 @@ interface Account {
   setPlayGames: (on: boolean) => void;
   /** The shop's boards (from the shop config, so boards change without an app update). */
   boards: BoardDef[];
+  /** The remote game settings: stakes, rewards, leagues, timers (edited in the admin portal). */
+  settings: GameSettings;
 }
 
 const AccountContext = createContext<Account>({
@@ -41,10 +43,13 @@ const AccountContext = createContext<Account>({
   auth: null,
   setPlayGames: () => {},
   boards: DEFAULT_BOARDS,
+  settings: DEFAULT_SETTINGS,
 });
 
 /** The last catalog seen, so boards added since the app shipped still draw while offline. */
 const BOARDS_KEY = 'bao.boards';
+/** The last settings seen, so an offline start shows the same tables and rewards. */
+const SETTINGS_KEY = 'bao.settings';
 
 /** Signs in anonymously in the background and keeps the player's profile and wallet live. */
 export function AccountProvider({ children }: { children: ReactNode }) {
@@ -56,6 +61,23 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [auth, setAuth] = useState<AuthInfo | null>(null);
   const [playGames, setPlayGames] = useState(false);
   const [boards, setBoards] = useState<BoardDef[]>(DEFAULT_BOARDS);
+  const [settings, setSettings] = useState<GameSettings>(DEFAULT_SETTINGS);
+
+  useEffect(() => {
+    let live = false;
+    AsyncStorage.getItem(SETTINGS_KEY).then(
+      (saved) => {
+        if (saved && !live) setSettings(parseSettings(JSON.parse(saved)));
+      },
+      () => {},
+    );
+    if (!online) return;
+    return watchSettings((s) => {
+      live = true;
+      setSettings(s);
+      AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(s)).catch(() => {});
+    });
+  }, [online]);
 
   useEffect(() => {
     let live = false;
@@ -136,10 +158,14 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         auth: auth && { ...auth, playGames },
         setPlayGames,
         boards,
+        settings,
       }}>{children}</AccountContext.Provider>;
 }
 
 export const useAccount = () => useContext(AccountContext);
+
+/** The remote game settings (defaults until they've loaded). */
+export const useSettings = () => useContext(AccountContext).settings;
 
 /**
  * The board in use. Shows as Classic once Pro has lapsed (the Pro board), or when the board

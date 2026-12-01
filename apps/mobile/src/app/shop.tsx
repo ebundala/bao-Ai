@@ -1,4 +1,4 @@
-import { AD_REWARD, BoardDef, BoardLook, boardLook, DEFAULT_THEME, MIN_STAKE, REFILL_REWARD, ThemeId } from '@bao/engine';
+import { BoardDef, BoardLook, boardLook, DEFAULT_THEME, minStake, ThemeId } from '@bao/engine';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { memo, ReactNode, useEffect, useRef, useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -122,7 +122,7 @@ export default function ShopScreen() {
   // The coin pill on the home screen opens the shop on its coins tab.
   const params = useLocalSearchParams<{ tab?: string }>();
   const [tab, setTab] = useState<Tab>(params.tab === 'coins' ? 'coins' : 'boards');
-  const { wallet, online, boards } = useAccount();
+  const { wallet, online, boards, settings } = useAccount();
   const m = useMonetize();
   const [shopBusy, setShopBusy] = useState(false);
   const [busy, setBusy] = useState<ThemeId | null>(null);
@@ -135,7 +135,7 @@ export default function ShopScreen() {
   const shown = boards.filter((b) => b.onSale !== false || owned.has(b.id));
   const coins = useStake().coins ?? 0; // a new player's wallet isn't saved yet: they have the starter coins
   // Broke players get a refill from the ad (the server decides; this is just the label).
-  const adReward = coins < MIN_STAKE ? REFILL_REWARD : AD_REWARD;
+  const adReward = coins < minStake(settings) ? settings.refillReward : settings.adReward;
 
   const act = async (b: BoardDef) => {
     setBusy(b.id);

@@ -5,4 +5,4 @@ export async function initAds(): Promise<boolean> {
 export async function showRewarded(): Promise<boolean> {
   return false;
 }
-export async function maybeShowInterstitial(): Promise<void> {}
+export async function maybeShowInterstitial(_pacing: { everyGames: number; minGapMs: number }): Promise<void> {}

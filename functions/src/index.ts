@@ -34,10 +34,15 @@ import {
   SHOP_CONFIG,
   Friend,
   League,
-  LEAGUE_OPEN_TTL_MS,
   LeagueRef,
   isStake,
-  MIN_STAKE,
+  GameSettings,
+  minStake,
+  checkSettings,
+  DEFAULT_SETTINGS,
+  parseSettings,
+  SETTINGS_CONFIG,
+  SETTINGS_SPEC,
   queueId,
   Profile,
   VariantId,
@@ -96,8 +101,31 @@ function uidOf(req: CallableRequest): string {
   return uid;
 }
 
+// ——— Remote settings (config/settings, edited in the admin portal) ———
+
+let live: { settings: GameSettings; at: number } | null = null;
+const SETTINGS_CACHE_MS = 30_000;
+
+/** Reads the remote settings, at most every 30 s per instance (defaults until the document exists). */
+async function loadSettings(): Promise<GameSettings> {
+  if (live && Date.now() - live.at < SETTINGS_CACHE_MS) return live.settings;
+  try {
+    const snap = await db.collection(SETTINGS_CONFIG.collection).doc(SETTINGS_CONFIG.doc).get();
+    live = { settings: parseSettings(snap.exists ? snap.data() : null), at: Date.now() };
+  } catch (e) {
+    // Keep playing on the last settings (or the defaults) if the read fails.
+    console.warn('settings read failed', e);
+    live = { settings: live?.settings ?? parseSettings(null), at: Date.now() };
+  }
+  return live.settings;
+}
+
+/** The settings loaded for this request (every handler loads them first, in guard). */
+const S = (): GameSettings => live?.settings ?? parseSettings(null);
+
 /** Turn engine/game errors into callable errors the client can show. */
 async function guard<T>(fn: () => Promise<T>): Promise<T> {
+  await loadSettings();
   try {
     return await fn();
   } catch (e) {
@@ -137,7 +165,7 @@ async function readProfile(tx: Transaction, uid: string): Promise<Profile> {
 
 async function readWallet(tx: Transaction, uid: string): Promise<Wallet> {
   const snap = await tx.get(walletRef(uid));
-  return settleExpiredPro(snap.exists ? (snap.data() as Wallet) : defaultWallet(), Date.now());
+  return settleExpiredPro(snap.exists ? (snap.data() as Wallet) : defaultWallet(S()), Date.now());
 }
 
 /**
@@ -156,7 +184,7 @@ async function seatedGame(
   random?: () => number,
   league?: LeagueRef,
 ) {
-  const game = newGame(variant, a, b, now, random);
+  const game = newGame(variant, a, b, now, random, S());
   const [p0, p1] = await Promise.all(game.players.map((uid) => readProfile(tx, uid)));
   // League matches are paid for by the league's entry fee; other games take the table's stake.
   if (league) stake = 0;
@@ -183,8 +211,8 @@ async function requireStake(uid: string, stake: number) {
 /** The stake table a request asks for (the lowest when none is given). */
 function stakeOf(data: Record<string, unknown> | undefined): number {
   const raw = data?.stake;
-  if (raw === undefined) return MIN_STAKE;
-  if (!isStake(raw)) throw new HttpsError('invalid-argument', 'Pick one of the tables');
+  if (raw === undefined) return minStake(S());
+  if (!isStake(raw, S())) throw new HttpsError('invalid-argument', 'Pick one of the tables');
   return raw;
 }
 
@@ -219,7 +247,7 @@ async function updateGame(gameId: unknown, fn: (g: OnlineGame) => OnlineGame) {
       // Reads done: writes from here on.
       if (league && next.league) tx.set(leagueRef(league.id), clearFixture(league, next.league.fixture));
       payPrizes?.();
-      const settled = settleGame(next, [p0, p1]);
+      const settled = settleGame(next, [p0, p1], S());
       next = { ...next, ratingDelta: settled.ratingDelta };
       tx.set(profileRef(next.players[0]), settled.profiles[0]);
       tx.set(profileRef(next.players[1]), settled.profiles[1]);
@@ -290,11 +318,11 @@ export const joinQueue = onCall({ region: REGION }, (req) =>
     return db.runTransaction(async (tx) => {
       const now = Date.now();
       const snap = await tx.get(queueRef);
-      let outcome = pairOrWait(snap.exists ? (snap.data() as QueueTicket) : null, uid, now);
+      let outcome = pairOrWait(snap.exists ? (snap.data() as QueueTicket) : null, uid, now, S());
       if (outcome.kind === 'match' && (await readWallet(tx, outcome.opponent)).coins < stake) {
         // The waiting player spent their coins meanwhile: they leave the queue, we wait instead.
         tx.delete(db.collection('tickets').doc(outcome.opponent));
-        outcome = pairOrWait(null, uid, now);
+        outcome = pairOrWait(null, uid, now, S());
       }
       if (outcome.kind === 'wait') {
         tx.set(queueRef, outcome.ticket);
@@ -342,7 +370,7 @@ export const createInvite = onCall({ region: REGION }, (req) =>
         const now = Date.now();
         const snap = await tx.get(ref);
         if (!inviteCodeFree(snap.exists ? (snap.data() as Invite) : null, now)) return null;
-        const invite = newInvite(code, variant, uid, now, stake);
+        const invite = newInvite(code, variant, uid, now, stake, S());
         tx.set(ref, invite);
         return invite;
       });
@@ -376,7 +404,7 @@ export const joinInvite = onCall({ region: REGION }, (req) =>
           fixtures: league!.fixtures.map((x, i) => (i === invite.league!.fixture ? { ...x, gameId: gameRef.id, inviteCode: null } : x)),
         });
       } else {
-        tx.set(gameRef, await seatedGame(tx, uid, invite.variant, invite.host, uid, now, invite.stake ?? MIN_STAKE));
+        tx.set(gameRef, await seatedGame(tx, uid, invite.variant, invite.host, uid, now, invite.stake ?? minStake(S())));
       }
       tx.update(ref, { gameId: gameRef.id });
       return { gameId: gameRef.id, invite };
@@ -425,7 +453,7 @@ export const requestRematch = onCall({ region: REGION }, (req) =>
         outcome.next.players[1],
         Date.now(),
         // Same table again (league games have no rematch stake).
-        outcome.game.league ? 0 : (outcome.game.stake ?? MIN_STAKE),
+        outcome.game.league ? 0 : (outcome.game.stake ?? minStake(S())),
         () => 0,
       );
       tx.set(nextRef, fresh);
@@ -458,6 +486,7 @@ export const registerPushToken = onCall({ region: REGION }, (req) =>
 
 /** Ends games where the player to move has run out of time and nobody claimed it. */
 export const sweepTimeouts = onSchedule({ schedule: 'every 1 minutes', region: REGION }, async () => {
+  await loadSettings();
   const now = Date.now();
   const overdue = await db
     .collection('games')
@@ -494,7 +523,7 @@ export const claimDailyBonus = onCall({ region: REGION }, (req) =>
     const uid = uidOf(req);
     return db.runTransaction(async (tx) => {
       const before = await readWallet(tx, uid);
-      const wallet = claimDaily(before, Date.now());
+      const wallet = claimDaily(before, Date.now(), S());
       tx.set(walletRef(uid), wallet);
       return { coins: wallet.coins, reward: wallet.coins - before.coins, streak: wallet.streak ?? 1 };
     });
@@ -551,7 +580,7 @@ async function refundReads(tx: Transaction, refunds: Record<string, number>) {
 export const createLeague = onCall({ region: REGION }, (req) =>
   guard(async () => {
     const uid = uidOf(req);
-    const input = validateLeague((req.data ?? {}) as Record<string, unknown>);
+    const input = validateLeague((req.data ?? {}) as Record<string, unknown>, S());
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = makeInviteCode();
       const taken = await db.collection('leagues').where('code', '==', code).where('status', 'in', ['open', 'running']).limit(1).get();
@@ -560,7 +589,7 @@ export const createLeague = onCall({ region: REGION }, (req) =>
       await db.runTransaction(async (tx) => {
         const [me, wallet] = await Promise.all([readProfile(tx, uid), readWallet(tx, uid)]);
         tx.set(walletRef(uid), payFee(wallet, input.fee));
-        tx.set(ref, newLeague(ref.id, code, uid, me.name, input, Date.now()));
+        tx.set(ref, newLeague(ref.id, code, uid, me.name, input, Date.now(), S()));
       });
       return { leagueId: ref.id, code };
     }
@@ -578,7 +607,7 @@ export const joinLeague = onCall({ region: REGION }, (req) =>
     const ref = found.docs[0]!.ref;
     await db.runTransaction(async (tx) => {
       const [snap, me, wallet] = await Promise.all([tx.get(ref), readProfile(tx, uid), readWallet(tx, uid)]);
-      const league = joinLeagueLogic(snap.data() as League | undefined, uid, me.name);
+      const league = joinLeagueLogic(snap.data() as League | undefined, uid, me.name, S());
       tx.set(walletRef(uid), payFee(wallet, league.fee));
       tx.set(ref, league);
     });
@@ -611,7 +640,7 @@ export const startLeague = onCall({ region: REGION }, (req) =>
     if (typeof id !== 'string' || !id) throw new HttpsError('invalid-argument', 'leagueId is required');
     const league = await db.runTransaction(async (tx) => {
       const snap = await tx.get(leagueRef(id));
-      const next = startLeagueLogic(snap.data() as League | undefined, uid, Date.now());
+      const next = startLeagueLogic(snap.data() as League | undefined, uid, Date.now(), Math.random, S());
       tx.set(leagueRef(id), next);
       return next;
     });
@@ -646,7 +675,7 @@ export const challengeFixture = onCall({ region: REGION }, (req) =>
         }
         if (!inviteCodeFree(isnap.exists ? (isnap.data() as Invite) : null, now)) return null;
         const opponent = f.a === uid ? f.b : f.a;
-        tx.set(inviteRef, { ...newInvite(code, league!.variant, uid, now, 0), guest: opponent, league: { id: leagueId, fixture: index } });
+        tx.set(inviteRef, { ...newInvite(code, league!.variant, uid, now, 0, S()), guest: opponent, league: { id: leagueId, fixture: index } });
         tx.set(leagueRef(leagueId), {
           ...league!,
           fixtures: league!.fixtures.map((x, i) => (i === index ? { ...x, inviteCode: code } : x)),
@@ -667,7 +696,7 @@ export const challengeFixture = onCall({ region: REGION }, (req) =>
 async function sweepLeagues(now: number) {
   const [overdue, stale] = await Promise.all([
     db.collection('leagues').where('status', '==', 'running').where('endsAt', '<', now).limit(50).get(),
-    db.collection('leagues').where('status', '==', 'open').where('createdAt', '<', now - LEAGUE_OPEN_TTL_MS).limit(50).get(),
+    db.collection('leagues').where('status', '==', 'open').where('createdAt', '<', now - S().leagueOpenDays * 86_400_000).limit(50).get(),
   ]);
   await Promise.all([
     ...overdue.docs.map((d) =>
@@ -712,7 +741,7 @@ export const sendChat = onCall({ region: REGION }, (req) =>
     const metaRef = gameRef.collection('chatMeta').doc(uid);
     await db.runTransaction(async (tx) => {
       const [g, m] = await Promise.all([tx.get(gameRef), tx.get(metaRef)]);
-      const r = prepareChat(g.data() as OnlineGame | undefined, uid, { text, quick }, m.data() as ChatMeta | undefined, Date.now());
+      const r = prepareChat(g.data() as OnlineGame | undefined, uid, { text, quick }, m.data() as ChatMeta | undefined, Date.now(), S());
       tx.set(gameRef.collection('chat').doc(), r.message);
       tx.set(metaRef, r.meta);
     });
@@ -767,7 +796,7 @@ export const challengeFriend = onCall({ region: REGION }, (req) =>
         const snap = await tx.get(ref);
         const me = await readProfile(tx, uid);
         if (!inviteCodeFree(snap.exists ? (snap.data() as Invite) : null, now)) return null;
-        tx.set(ref, newInvite(code, variant, uid, now, stake));
+        tx.set(ref, newInvite(code, variant, uid, now, stake, S()));
         return { code, name: me.name };
       });
       if (created) {
@@ -786,10 +815,12 @@ export const claimAdReward = onCall({ region: REGION }, (req) =>
     return db.runTransaction(async (tx) => {
       const now = Date.now();
       const before = await readWallet(tx, uid);
-      const wallet = claimAdRewardLogic(before, now);
+      const wallet = claimAdRewardLogic(before, now, S());
       tx.set(walletRef(uid), wallet);
-      const left = adRewardsLeft(wallet, now);
-      return { coins: wallet.coins, reward: wallet.coins - before.coins, left: left.ads, refillsLeft: left.refills };
+      const left = adRewardsLeft(wallet, now, S());
+      // The same test claimAdReward makes: a broke player with refills left gets a refill.
+      const refill = before.coins < minStake(S()) && adRewardsLeft(before, now, S()).refills > 0;
+      return { coins: wallet.coins, reward: wallet.coins - before.coins, refill, left: left.ads, refillsLeft: left.refills };
     });
   }),
 );
@@ -809,6 +840,7 @@ const sameSecret = (given: string, expected: string) => {
  * event id is recorded and applied only once.
  */
 export const revenuecatWebhook = onRequest({ region: REGION, secrets: [revenuecatAuth] }, async (req, res) => {
+  await loadSettings();
   const expected = revenuecatAuth.value();
   // Fail closed: no secret configured means no request is trusted.
   if (req.method !== 'POST' || !expected || !sameSecret(req.get('authorization') ?? '', expected)) {
@@ -975,6 +1007,43 @@ export const adminSaveShop = onCall({ region: REGION }, async (req) => {
     tx.set(shopRef(), { boards: JSON.parse(JSON.stringify(boards)), updatedAt, updatedBy: email });
     return { updatedAt, count: boards.length };
   });
+});
+
+const settingsRef = () => db.collection(SETTINGS_CONFIG.collection).doc(SETTINGS_CONFIG.doc);
+
+/** The game settings to edit, with what each one means (the portal draws its form from this). */
+export const adminGetSettings = onCall({ region: REGION }, async (req) => {
+  await requireOwner(req);
+  const snap = await settingsRef().get();
+  const data = snap.data() as Record<string, unknown> | undefined;
+  return {
+    spec: SETTINGS_SPEC,
+    defaults: DEFAULT_SETTINGS,
+    // What the game is using now (saved values, defaults for anything missing or invalid).
+    values: parseSettings(data ?? null),
+    saved: snap.exists,
+    updatedAt: (data?.updatedAt as number | undefined) ?? null,
+    updatedBy: (data?.updatedBy as string | undefined) ?? null,
+  };
+});
+
+/** Saves the game settings after checking every value (refused if someone saved since). */
+export const adminSaveSettings = onCall({ region: REGION }, async (req) => {
+  const email = await requireOwner(req);
+  const { values, baseUpdatedAt } = (req.data ?? {}) as { values?: unknown; baseUpdatedAt?: number | null };
+  const { problems, settings } = checkSettings(values);
+  if (!settings) throw new HttpsError('invalid-argument', problems.join('\n'), { problems });
+  const result = await db.runTransaction(async (tx) => {
+    const current = (await tx.get(settingsRef())).data() as { updatedAt?: number } | undefined;
+    if ((current?.updatedAt ?? null) !== (baseUpdatedAt ?? null)) {
+      throw new HttpsError('aborted', 'The settings were changed since you loaded them. Reload to see the latest, then make your changes again.');
+    }
+    const updatedAt = Date.now();
+    tx.set(settingsRef(), { ...settings, updatedAt, updatedBy: email });
+    return { updatedAt };
+  });
+  live = null; // this instance picks the change up at once; others within SETTINGS_CACHE_MS
+  return result;
 });
 
 /** How many players own a board (before deleting it, which turns theirs back into Classic). */

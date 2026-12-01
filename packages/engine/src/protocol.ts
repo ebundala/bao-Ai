@@ -1,3 +1,4 @@
+import { DEFAULT_SETTINGS, GameSettings, rakeOf } from './settings';
 import type { GameEvent, GameState, Move, VariantId, Winner } from './types';
 
 /**
@@ -22,6 +23,10 @@ export interface OnlineGame {
   league?: LeagueRef;
   /** Coins each player put in (the table's stake; 0 for league matches). Missing on games from before stakes. */
   stake?: number;
+  /** The house cut when the game started (settings.rake); missing on older games. */
+  rake?: number;
+  /** Time per move in this game (settings.turnSeconds when it started); missing on older games. */
+  turnMs?: number;
   /** Events of the last move so the other client can animate it. */
   lastEvents: GameEvent[];
   /** Epoch ms by which the player to move must move. */
@@ -311,38 +316,12 @@ export const findBoard = (boards: BoardDef[], id: unknown): BoardDef | undefined
 // people play for, so players who get rich move up the tables and remove more coins than the
 // free sources give them: that keeps coins scarce enough to be worth having.
 
-/**
- * Stake tables for online games. Both players put in the table's stake; the winner takes the
- * pot less the house cut, a draw gives each their stake back. Each table has its own queue.
- */
-export const STAKE_TABLES = [10, 50, 200, 1000] as const;
-export type Stake = (typeof STAKE_TABLES)[number];
-export const isStake = (s: unknown): s is Stake => STAKE_TABLES.includes(s as Stake);
-/** The lowest table: below this a player can't play online (and is offered a refill). */
-export const MIN_STAKE: number = STAKE_TABLES[0];
+// The numbers (stake tables, house cut, daily bonus, ad rewards…) are remote settings: see
+// settings.ts. Games and leagues keep the terms they started with.
+
 /** Queue document id for a variant's table. */
 export const queueId = (variant: VariantId, stake: number) => `${variant}_${stake}`;
-/** The house cut of every pot and league pool (rounded up, so every paid game removes coins). */
-export const RAKE = 0.1;
-export const rakeOf = (pot: number) => Math.ceil(pot * RAKE);
-/** What the winner of a game at this stake receives: both stakes less the cut. */
-export const winnings = (stake: number) => 2 * stake - rakeOf(2 * stake);
 
-/** Coins a new player starts with: ten games at the lowest table. */
-export const STARTER_COINS = 100;
-/**
- * Daily bonus by day of the streak (claimed on consecutive UTC days); from day 7 on it pays
- * the last amount. Missing a day starts the streak over. Bao Pro doubles it.
- */
-export const DAILY_STREAK = [20, 30, 40, 50, 60, 80, 100] as const;
-export const dailyReward = (streak: number, pro: boolean) =>
-  DAILY_STREAK[Math.min(Math.max(streak, 1), DAILY_STREAK.length) - 1]! * (pro ? 2 : 1);
-/** Coins for watching a rewarded ad, and how many times a day. */
-export const AD_REWARD = 20;
-export const AD_REWARDS_PER_DAY = 3;
-/** A bigger ad reward, only for players who can't afford the lowest table. */
-export const REFILL_REWARD = 50;
-export const REFILLS_PER_DAY = 3;
 /**
  * Coins in a coin bag sold through the app stores, read from its product id: `coins_<n>`
  * gives n coins. So a bag is added or removed in the store (and RevenueCat's coins offering)
@@ -368,7 +347,6 @@ export const QUICK_CHATS = ['hello', 'goodLuck', 'niceMove', 'oops', 'wellPlayed
 export type QuickChat = (typeof QUICK_CHATS)[number];
 /** Emoji that can be sent with one tap. */
 export const CHAT_EMOJI = ['👍', '😄', '😮', '😅', '🔥', '🤝'] as const;
-export const CHAT_MAX_LENGTH = 200;
 
 /** Document at games/{gameId}/chat/{id}; written only by the server (sendChat). */
 export interface ChatMessage {
@@ -386,17 +364,6 @@ export interface LeagueRef {
   /** Index into League.fixtures. */
   fixture: number;
 }
-
-/** Entry fees (the stake tables) and lengths a league can be created with. */
-export const LEAGUE_FEES = STAKE_TABLES;
-export const LEAGUE_DAYS = [3, 7, 14] as const;
-export const LEAGUE_MIN_PLAYERS = 3;
-export const LEAGUE_MAX_PLAYERS = 8;
-/** Share of the pool for 1st, 2nd and 3rd. */
-export const LEAGUE_PRIZES = [0.5, 0.3, 0.2] as const;
-export const LEAGUE_POINTS = { win: 3, draw: 1, loss: 0 } as const;
-/** An open league nobody starts is called off (and refunded) after this long. */
-export const LEAGUE_OPEN_TTL_MS = 7 * 24 * 60 * 60_000;
 
 /** One match of the round robin: `a` and `b` play once. */
 export interface LeagueFixture {
@@ -431,7 +398,24 @@ export interface League {
   fixtures: LeagueFixture[];
   /** Coins paid out to each player when the league finished. */
   prizes: Record<string, number> | null;
+  /** The cut, prize split and points the league was created with; missing on older leagues. */
+  terms?: LeagueTerms;
 }
+
+export interface LeagueTerms {
+  rake: number;
+  prizes: number[];
+  points: { win: number; draw: number };
+}
+
+/** A new league's terms, from the settings at the time. */
+export const leagueTerms = (s: GameSettings): LeagueTerms => ({
+  rake: s.rake,
+  prizes: [...s.leaguePrizes],
+  points: { win: s.leaguePointsWin, draw: s.leaguePointsDraw },
+});
+/** A league's terms (older leagues, from before terms were kept, use the defaults). */
+export const leagueTermsOf = (league: Pick<League, 'terms'>): LeagueTerms => league.terms ?? leagueTerms(DEFAULT_SETTINGS);
 
 export interface LeagueStanding {
   uid: string;
@@ -464,21 +448,21 @@ export function leagueStandings(league: League): LeagueStanding[] {
       l.lost++;
     }
   }
-  for (const r of rows.values()) r.points = r.won * LEAGUE_POINTS.win + r.drawn * LEAGUE_POINTS.draw;
+  const points = leagueTermsOf(league).points;
+  for (const r of rows.values()) r.points = r.won * points.win + r.drawn * points.draw;
   const order = new Map(league.players.map((uid, i) => [uid, i]));
   return [...rows.values()].sort((x, y) => y.points - x.points || y.won - x.won || order.get(x.uid)! - order.get(y.uid)!);
 }
 
-/** Coins in the pool. */
 /** Prize pool: every entry fee, less the house cut. */
-export const leaguePool = (league: Pick<League, 'fee' | 'players'>) => {
+export const leaguePool = (league: Pick<League, 'fee' | 'players' | 'terms'>) => {
   const fees = league.fee * league.players.length;
-  return fees - rakeOf(fees);
+  return fees - rakeOf(fees, leagueTermsOf(league).rake);
 };
 
-/** Prize for each of the top three places (any rounding goes to 1st). */
-export function leaguePrizeTable(pool: number): number[] {
-  const p = LEAGUE_PRIZES.map((s) => Math.floor(pool * s));
+/** Prize for each place that pays (anything left over, including rounding, goes to 1st). */
+export function leaguePrizeTable(pool: number, prizes: number[] = DEFAULT_SETTINGS.leaguePrizes): number[] {
+  const p = prizes.map((s) => Math.floor(pool * s));
   p[0]! += pool - p.reduce((a, b) => a + b, 0);
   return p;
 }

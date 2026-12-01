@@ -1,4 +1,4 @@
-import { type BoardDef, type ChatMessage, type Friend, type Invite, type League, type Move, type OnlineGame, parseBoards, type Profile, type QuickChat, SHOP_CONFIG, type ThemeId, type Ticket, type VariantId, type Wallet } from '@bao/engine';
+import { type BoardDef, type ChatMessage, type GameSettings, parseSettings, SETTINGS_CONFIG, type Friend, type Invite, type League, type Move, type OnlineGame, parseBoards, type Profile, type QuickChat, SHOP_CONFIG, type ThemeId, type Ticket, type VariantId, type Wallet } from '@bao/engine';
 import { collection, doc, getDocs, limit, limitToLast, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { t } from '@/i18n';
@@ -26,7 +26,7 @@ export const registerPushToken = call<{ token: string }, { ok: true }>('register
 export const setName = call<{ name: string }, { name: string }>('setName');
 export const claimDailyBonus = call<Record<string, never>, { coins: number; reward: number; streak: number }>('claimDailyBonus');
 /** A regular ad reward, or a refill when the player couldn't afford the lowest table. */
-export const claimAdReward = call<Record<string, never>, { coins: number; reward: number; left: number; refillsLeft: number }>(
+export const claimAdReward = call<Record<string, never>, { coins: number; reward: number; refill?: boolean; left: number; refillsLeft: number }>(
   'claimAdReward',
 );
 /** Links Play Games to this account, or returns a token for the account it already belongs to. */
@@ -51,6 +51,15 @@ export function watchBoards(cb: (boards: BoardDef[]) => void) {
   return onSnapshot(
     doc(firebase().db, SHOP_CONFIG.collection, SHOP_CONFIG.doc),
     (s) => cb(parseBoards(s.exists() ? s.data() : null)),
+    () => {},
+  );
+}
+
+/** The remote game settings, live (the defaults until the settings document exists). */
+export function watchSettings(cb: (settings: GameSettings) => void) {
+  return onSnapshot(
+    doc(firebase().db, SETTINGS_CONFIG.collection, SETTINGS_CONFIG.doc),
+    (s) => cb(parseSettings(s.exists() ? s.data() : null)),
     () => {},
   );
 }

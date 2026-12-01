@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CHAT_MAX_PER_GAME, CHAT_MIN_GAP_MS, cleanChatText, prepareChat } from '../../src/chat';
+import { DEFAULT_SETTINGS as D } from '@bao/engine';
+import { cleanChatText, prepareChat } from '../../src/chat';
 import { GameError, newGame } from '../../src/logic';
 
 const T0 = 1_700_000_000_000;
@@ -29,10 +30,10 @@ describe('chat', () => {
     expect(code(() => prepareChat(game(), 'alice', { text: 42 }, undefined, T0))).toBe('invalid-argument');
     expect(code(() => cleanChatText('x'.repeat(201)))).toBe('invalid-argument');
     expect(cleanChatText('😄'.repeat(200))).toHaveLength(400); // counted by character, not code unit
-    expect(code(() => prepareChat(game(), 'alice', { text: 'hi' }, { last: T0, count: 1 }, T0 + CHAT_MIN_GAP_MS - 1))).toBe(
+    expect(code(() => prepareChat(game(), 'alice', { text: 'hi' }, { last: T0, count: 1 }, T0 + D.chatMinGapSeconds * 1000 - 1))).toBe(
       'failed-precondition',
     );
-    expect(code(() => prepareChat(game(), 'alice', { text: 'hi' }, { last: 0, count: CHAT_MAX_PER_GAME }, T0))).toBe(
+    expect(code(() => prepareChat(game(), 'alice', { text: 'hi' }, { last: 0, count: D.chatMaxPerGame }, T0))).toBe(
       'failed-precondition',
     );
   });

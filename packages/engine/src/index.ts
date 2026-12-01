@@ -6,6 +6,7 @@ import type { Variant, VariantId } from './types';
 
 export * from './types';
 export * from './protocol';
+export * from './settings';
 export * from './playback';
 export { other, sameMove } from './util';
 export { kalah, oware, baoKujifunza, baoKiswahili, nyumbaWorks };

@@ -1,33 +1,28 @@
 import {
-  AD_REWARD,
-  AD_REWARDS_PER_DAY,
   BoardDef,
   coinsForProduct,
   DEFAULT_BOARDS,
   DEFAULT_THEME,
   findBoard,
   dailyReward,
+  DEFAULT_SETTINGS,
+  GameSettings,
+  minStake,
   isProActive,
-  MIN_STAKE,
   PRO_ENTITLEMENT,
   PRO_LIFETIME,
-  REFILL_REWARD,
-  REFILLS_PER_DAY,
   OnlineGame,
   Player,
   Profile,
   START_RATING,
-  STARTER_COINS,
   VariantId,
   Wallet,
   winnings,
 } from '@bao/engine';
 import { GameError } from './logic';
 
-export const K_FACTOR = 32;
-
 /** Rating change for player A after scoring `score` (1 win, 0.5 draw, 0 loss) against B. */
-export function eloDelta(a: number, b: number, score: number, k = K_FACTOR): number {
+export function eloDelta(a: number, b: number, score: number, k = DEFAULT_SETTINGS.ratingK): number {
   const expected = 1 / (1 + 10 ** ((b - a) / 400));
   return Math.round(k * (score - expected));
 }
@@ -39,8 +34,8 @@ export function defaultProfile(uid: string, now: number): Profile {
   return { name: `Player ${uid.replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase()}`, ratings: {}, stats: {}, createdAt: now };
 }
 
-export function defaultWallet(): Wallet {
-  return { coins: STARTER_COINS, owned: ['classic'], equipped: 'classic', lastDaily: 0 };
+export function defaultWallet(s: GameSettings = DEFAULT_SETTINGS): Wallet {
+  return { coins: s.starterCoins, owned: ['classic'], equipped: 'classic', lastDaily: 0 };
 }
 
 export interface ResultUpdate {
@@ -50,11 +45,11 @@ export interface ResultUpdate {
 }
 
 /** Ratings, stats and coins for both players once an online game has finished. */
-export function settleGame(game: OnlineGame, profiles: [Profile, Profile]): ResultUpdate {
+export function settleGame(game: OnlineGame, profiles: [Profile, Profile], s: GameSettings = DEFAULT_SETTINGS): ResultUpdate {
   const v = game.variant;
   const score = (p: Player) => (game.winner === 'draw' ? 0.5 : game.winner === p ? 1 : 0);
   const r: [number, number] = [ratingOf(profiles[0], v), ratingOf(profiles[1], v)];
-  const d0 = eloDelta(r[0], r[1], score(0));
+  const d0 = eloDelta(r[0], r[1], score(0), s.ratingK);
   // Zero-sum, so ratings can't drift upward over time.
   const ratingDelta: [number, number] = [d0, d0 === 0 ? 0 : -d0];
   const update = (p: Player): Profile => {
@@ -72,9 +67,11 @@ export function settleGame(game: OnlineGame, profiles: [Profile, Profile]): Resu
       },
     };
   };
-  // Winner takes the pot (both stakes) less the house cut; a draw hands each stake back in full.
+  // Winner takes the pot (both stakes) less the house cut the game started with; a draw hands
+  // each stake back in full.
   const stake = game.stake ?? 0;
-  const coin = (p: Player) => (score(p) === 1 ? winnings(stake) : score(p) === 0.5 ? stake : 0);
+  const rake = game.rake ?? DEFAULT_SETTINGS.rake;
+  const coin = (p: Player) => (score(p) === 1 ? winnings(stake, rake) : score(p) === 0.5 ? stake : 0);
   return { profiles: [update(0), update(1)], coins: [coin(0), coin(1)], ratingDelta };
 }
 
@@ -104,12 +101,12 @@ export function takeStake(wallet: Wallet, stake: number, mine: boolean): Wallet 
  * The daily bonus, once per UTC day. Claiming on consecutive days builds a streak that pays
  * more each day (DAILY_STREAK); a missed day starts it over. Bao Pro doubles it.
  */
-export function claimDaily(wallet: Wallet, now: number): Wallet {
+export function claimDaily(wallet: Wallet, now: number, s: GameSettings = DEFAULT_SETTINGS): Wallet {
   const today = utcDay(now);
   const last = utcDay(wallet.lastDaily);
   if (last === today) throw new GameError('failed-precondition', 'Come back tomorrow for more coins');
   const streak = wallet.lastDaily > 0 && last === today - 1 ? (wallet.streak ?? 0) + 1 : 1;
-  const reward = dailyReward(streak, isProActive(wallet, now));
+  const reward = dailyReward(streak, isProActive(wallet, now), s);
   return { ...wallet, coins: wallet.coins + reward, lastDaily: now, streak };
 }
 
@@ -164,11 +161,11 @@ export function proUntilFromSubscriber(body: unknown): number | null {
 }
 
 /** Ad rewards left today: regular ones, and refills (offered only when broke). */
-export function adRewardsLeft(wallet: Wallet, now: number): { ads: number; refills: number } {
+export function adRewardsLeft(wallet: Wallet, now: number, s: GameSettings = DEFAULT_SETTINGS): { ads: number; refills: number } {
   const day = utcDay(now);
   return {
-    ads: Math.max(0, AD_REWARDS_PER_DAY - (wallet.adDay === day ? (wallet.adCount ?? 0) : 0)),
-    refills: Math.max(0, REFILLS_PER_DAY - (wallet.refillDay === day ? (wallet.refillCount ?? 0) : 0)),
+    ads: Math.max(0, s.adRewardsPerDay - (wallet.adDay === day ? (wallet.adCount ?? 0) : 0)),
+    refills: Math.max(0, s.refillsPerDay - (wallet.refillDay === day ? (wallet.refillCount ?? 0) : 0)),
   };
 }
 
@@ -178,14 +175,16 @@ export function adRewardsLeft(wallet: Wallet, now: number): { ads: number; refil
  * anyone else gets a regular reward. The client reports the reward, so both are capped per
  * day. (Server-side verification from AdMob can replace this later.)
  */
-export function claimAdReward(wallet: Wallet, now: number): Wallet {
+export function claimAdReward(wallet: Wallet, now: number, s: GameSettings = DEFAULT_SETTINGS): Wallet {
   const day = utcDay(now);
-  const left = adRewardsLeft(wallet, now);
-  if (wallet.coins < MIN_STAKE && left.refills > 0) {
-    return { ...wallet, coins: wallet.coins + REFILL_REWARD, refillDay: day, refillCount: REFILLS_PER_DAY - left.refills + 1 };
+  const left = adRewardsLeft(wallet, now, s);
+  // Counts are kept as "used today", so a change to the daily limits applies straight away.
+  const used = (limit: number, leftNow: number) => limit - leftNow + 1;
+  if (wallet.coins < minStake(s) && left.refills > 0) {
+    return { ...wallet, coins: wallet.coins + s.refillReward, refillDay: day, refillCount: used(s.refillsPerDay, left.refills) };
   }
   if (left.ads === 0) throw new GameError('failed-precondition', 'That’s all the ad rewards for today');
-  return { ...wallet, coins: wallet.coins + AD_REWARD, adDay: day, adCount: AD_REWARDS_PER_DAY - left.ads + 1 };
+  return { ...wallet, coins: wallet.coins + s.adReward, adDay: day, adCount: used(s.adRewardsPerDay, left.ads) };
 }
 
 /** The parts of a RevenueCat webhook event we use. */

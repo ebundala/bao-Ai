@@ -1,9 +1,9 @@
 import {
   League,
-  LEAGUE_MIN_PLAYERS,
   LeagueFixture,
   leaguePool,
   leaguePrizeTable,
+  leagueTermsOf,
   leagueStandings,
 } from '@bao/engine';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
@@ -32,7 +32,7 @@ export default function LeagueScreen() {
   const t = useTheme();
   const tr = useT();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { uid } = useAccount();
+  const { uid, settings } = useAccount();
   const [league, setLeague] = useState<League | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -83,7 +83,8 @@ export default function LeagueScreen() {
   };
 
   const pool = leaguePool(league);
-  const prizes = leaguePrizeTable(pool);
+  const terms = leagueTermsOf(league);
+  const prizes = leaguePrizeTable(pool, terms.prizes);
   const host = league.host === uid;
   const table = leagueStandings(league);
   const name = (p: string) => (p === uid ? tr('game.you') : (league.names[p] ?? '?'));
@@ -194,14 +195,14 @@ export default function LeagueScreen() {
           ))}
           {host ? (
             <>
-              {league.players.length < LEAGUE_MIN_PLAYERS && (
-                <Body muted>{tr('league.needPlayers', { n: LEAGUE_MIN_PLAYERS })}</Body>
+              {league.players.length < settings.leagueMinPlayers && (
+                <Body muted>{tr('league.needPlayers', { n: settings.leagueMinPlayers })}</Body>
               )}
               <Btn
                 tone="gold"
                 size="lg"
                 label={tr('league.start')}
-                disabled={busy || league.players.length < LEAGUE_MIN_PLAYERS}
+                disabled={busy || league.players.length < settings.leagueMinPlayers}
                 onPress={() => run(() => startLeague({ leagueId: league.id }))}
               />
               <Btn tone="ghost" label={tr('league.cancel')} disabled={busy} onPress={() => run(() => leaveLeague({ leagueId: league.id }))} />
@@ -217,7 +218,7 @@ export default function LeagueScreen() {
               })}
             />
           )}
-          <Body muted>{tr('league.rules')}</Body>
+          <Body muted>{tr('league.rules', { win: terms.points.win, draw: terms.points.draw })}</Body>
         </Panel>
       )}
 

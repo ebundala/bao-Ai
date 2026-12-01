@@ -1,5 +1,7 @@
 import {
+  DEFAULT_SETTINGS,
   EndReason,
+  GameSettings,
   getVariant,
   Invite,
   IllegalMoveError,
@@ -15,10 +17,9 @@ import {
 
 export type { EndReason, Invite, OnlineGame, QueueTicket };
 
-/** Time each player has per move. Running out loses the game. */
-export const TURN_MS = 60_000;
-/** A queue ticket older than this is treated as abandoned. */
-export const TICKET_TTL_MS = 2 * 60_000;
+// Time per move, how long a queue ticket stays fresh and how long invites last are remote
+// settings (turnSeconds, matchmakingSeconds, inviteHours). A game keeps its own time per move.
+const turnMsOf = (game: Pick<OnlineGame, 'turnMs'>) => game.turnMs ?? DEFAULT_SETTINGS.turnSeconds * 1000;
 
 export type GameErrorCode = 'not-found' | 'permission-denied' | 'failed-precondition' | 'invalid-argument' | 'aborted';
 
@@ -34,7 +35,15 @@ export class GameError extends Error {
 
 export const isVariant = (v: unknown): v is VariantId => typeof v === 'string' && v in variants;
 
-export function newGame(variant: VariantId, a: string, b: string, now: number, random = Math.random): OnlineGame {
+/** A new game keeps the time per move and the house cut in the settings when it starts. */
+export function newGame(
+  variant: VariantId,
+  a: string,
+  b: string,
+  now: number,
+  random = Math.random,
+  s: GameSettings = DEFAULT_SETTINGS,
+): OnlineGame {
   if (a === b) throw new GameError('invalid-argument', 'A game needs two different players');
   const players: [string, string] = random() < 0.5 ? [a, b] : [b, a];
   return {
@@ -47,7 +56,9 @@ export function newGame(variant: VariantId, a: string, b: string, now: number, r
     endReason: null,
     lastMove: null,
     lastEvents: [],
-    turnDeadline: now + TURN_MS,
+    turnDeadline: now + s.turnSeconds * 1000,
+    turnMs: s.turnSeconds * 1000,
+    rake: s.rake,
     createdAt: now,
     updatedAt: now,
     rematchBy: [],
@@ -109,7 +120,7 @@ export function applySubmittedMove(
     lastMove: move,
     lastEvents: result.events,
     // The next player first watches this move play out; that time is on the house.
-    turnDeadline: now + playbackMs(result.events) + TURN_MS,
+    turnDeadline: now + playbackMs(result.events) + turnMsOf(game),
     updatedAt: now,
   };
 }
@@ -142,14 +153,12 @@ export type QueueOutcome =
   | { kind: 'match'; opponent: string };
 
 /** Pair with the waiting player, or become the waiting player. */
-export function pairOrWait(waiting: QueueTicket | null, uid: string, now: number): QueueOutcome {
-  const fresh = waiting && now - waiting.since <= TICKET_TTL_MS;
+export function pairOrWait(waiting: QueueTicket | null, uid: string, now: number, s: GameSettings = DEFAULT_SETTINGS): QueueOutcome {
+  const fresh = waiting && now - waiting.since <= s.matchmakingSeconds * 1000;
   if (waiting && fresh && waiting.uid !== uid) return { kind: 'match', opponent: waiting.uid };
   return { kind: 'wait', ticket: { uid, since: now } };
 }
 
-/** Invites last a day. */
-export const INVITE_TTL_MS = 24 * 60 * 60_000;
 /** No 0/O, 1/I/L: codes get read aloud and typed on phones. */
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const CODE_LENGTH = 6;
@@ -171,8 +180,15 @@ export function normalizeCode(raw: unknown): string {
 }
 
 /** A private game; `stake` is what each player puts in (0 for league matches). */
-export function newInvite(code: string, variant: VariantId, host: string, now: number, stake: number): Invite {
-  return { code, variant, host, createdAt: now, expiresAt: now + INVITE_TTL_MS, gameId: null, stake };
+export function newInvite(
+  code: string,
+  variant: VariantId,
+  host: string,
+  now: number,
+  stake: number,
+  s: GameSettings = DEFAULT_SETTINGS,
+): Invite {
+  return { code, variant, host, createdAt: now, expiresAt: now + s.inviteHours * 3_600_000, gameId: null, stake };
 }
 
 /** Is this code free to (re)use? Expired, unused invites can be replaced. */

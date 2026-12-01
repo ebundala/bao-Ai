@@ -1,9 +1,21 @@
 # Bao admin portal
 
 A small web page for the app's remote settings, served by Firebase Hosting at
-`/admin/` (https://bao-mancala.web.app/admin/). Today it edits the shop's boards:
-names, prices, colours, Pro and on-sale flags, order, and wood and pit textures.
-Coin bags are managed in the stores; the portal's Coin bags page explains how.
+`/admin/` (https://bao-mancala.web.app/admin/):
+
+- **Boards** (`config/shop`): names, prices, colours, Pro and on-sale flags, order,
+  and wood and pit textures.
+- **Game settings** (`config/settings`): the economy (starting coins, stake tables,
+  house cut, daily streak, Pro multiplier, ad rewards and refills), leagues (fees,
+  lengths, player limits, prize split, points), online play (time per move,
+  matchmaking wait, computer-game offer, invite lifetime, rating K), chat limits and
+  how often ads show between games. The form is drawn from `SETTINGS_SPEC` in
+  `packages/engine/src/settings.ts`: add a setting there and it appears here.
+- **Coin bags** are managed in the stores; the portal's Coin bags page explains how.
+
+The server reads the settings at most every 30 seconds; the app watches them live and
+keeps the last copy for offline starts. Games and leagues keep the house cut, prize
+split, points and time per move they started with.
 
 ## Who can use it
 

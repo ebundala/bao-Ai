@@ -1,4 +1,5 @@
-// Bao admin portal: edits the app's remote settings (the shop's boards). Every read and write
+// Bao admin portal: edits the app's remote settings (the shop's boards and the game settings:
+// stakes, rewards, leagues, timers, ads). Every read and write
 // goes through the admin Cloud Functions, which let only the project's Owners through; this
 // page holds no privileges of its own.
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js';
@@ -54,6 +55,8 @@ const api = {
   saveShop: call('adminSaveShop'),
   owners: call('adminBoardOwners'),
   upload: call('adminUploadTexture'),
+  getSettings: call('adminGetSettings'),
+  saveSettings: call('adminSaveSettings'),
 };
 
 // ——— Small DOM helpers ———
@@ -100,7 +103,7 @@ const state = {
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const dirty = () => JSON.stringify(state.boards) !== JSON.stringify(state.saved);
 window.addEventListener('beforeunload', (e) => {
-  if (dirty()) e.preventDefault();
+  if (dirty() || settingsDirty()) e.preventDefault();
 });
 
 // ——— Sign-in ———
@@ -128,7 +131,7 @@ onAuthStateChanged(auth, async (user) => {
     state.email = s.email;
     $('who').replaceChildren(h('span', {}, `${s.email} · ${s.project}`), h('button', { className: 'btn small', onClick: () => signOut(auth) }, 'Sign out'));
     $('sections').hidden = false;
-    await loadBoards();
+    await Promise.all([loadBoards(), loadSettings()]);
     render();
   } catch (e) {
     await signOut(auth);
@@ -159,6 +162,7 @@ async function loadBoards() {
 
 function render() {
   if (state.section === 'coins') return renderCoins();
+  if (state.section === 'settings') return renderSettings();
   renderBoards();
 }
 
@@ -478,6 +482,162 @@ async function save() {
     else toast(errorText(e), 'bad');
   } finally {
     state.busy = false;
+    render();
+  }
+}
+
+// ——— Game settings ———
+// The form is drawn from the server's description of each setting (SETTINGS_SPEC in the
+// engine), so a setting added there shows up here with no change to this page.
+
+const gs = { spec: [], defaults: {}, values: {}, saved: {}, baseUpdatedAt: null, updatedBy: null, fromDefaults: false, problems: [], busy: false };
+const settingsDirty = () => JSON.stringify(gs.values) !== JSON.stringify(gs.saved);
+
+async function loadSettings() {
+  const r = await api.getSettings();
+  gs.spec = r.spec;
+  gs.defaults = r.defaults;
+  gs.values = clone(r.values);
+  gs.saved = clone(r.values);
+  gs.baseUpdatedAt = r.updatedAt;
+  gs.updatedBy = r.updatedBy;
+  gs.fromDefaults = !r.saved;
+  gs.problems = [];
+}
+
+const isList = (spec) => spec.type === 'ints' || spec.type === 'fractions';
+const showValue = (spec, v) => (isList(spec) ? (Array.isArray(v) ? v.join(', ') : '') : String(v ?? ''));
+/** What was typed, as the setting's value (lists are comma separated). Bad input is kept as text so the save check names it. */
+function readValue(spec, text) {
+  const num = (t) => (t.trim() === '' ? NaN : Number(t.trim()));
+  if (!isList(spec)) return num(text);
+  return text.split(/[,\s]+/).filter(Boolean).map(num);
+}
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+function renderSettings() {
+  const when = gs.baseUpdatedAt ? new Date(gs.baseUpdatedAt).toLocaleString() : null;
+  const stateText = settingsDirty()
+    ? 'Unsaved changes'
+    : gs.fromDefaults
+      ? 'Not saved yet: the game is using its defaults'
+      : `Saved ${when}${gs.updatedBy ? ` by ${gs.updatedBy}` : ''}`;
+  const bar = h(
+    'div',
+    { className: 'bar' },
+    h('h1', {}, 'Game settings'),
+    h('span', { className: `state${settingsDirty() ? ' dirty' : ''}`, id: 'settingsState' }, stateText),
+    h('span', { className: 'spacer' }),
+    h('button', { className: 'btn', id: 'settingsDiscard', onClick: discardSettings, disabled: gs.busy || !settingsDirty() }, 'Discard changes'),
+    h('button', { className: 'btn primary', id: 'settingsSave', onClick: saveSettings, disabled: gs.busy || !settingsDirty() }, gs.busy ? 'Saving…' : 'Save'),
+  );
+  const problems = gs.problems.length
+    ? h('div', { className: 'problems' }, h('strong', {}, 'Fix these before saving:'), h('ul', {}, gs.problems.map((p) => h('li', {}, p))))
+    : null;
+  const intro = h(
+    'p',
+    { className: 'muted' },
+    'These tune the game for everyone. The server applies a change within about 30 seconds; players’ apps pick it up next time they open. ',
+    'Games and leagues already under way keep the house cut, prize split and points they started with.',
+  );
+  const sections = [...new Set(gs.spec.map((s) => s.section))];
+  $('main').replaceChildren(
+    bar,
+    problems ?? '',
+    intro,
+    ...sections.map((section) =>
+      h('section', { className: 'settings' }, h('h2', {}, section), ...gs.spec.filter((s) => s.section === section).map(settingRow)),
+    ),
+  );
+}
+
+function refreshSettingsBar() {
+  const s = $('settingsState');
+  if (!s) return;
+  s.textContent = settingsDirty() ? 'Unsaved changes' : 'No changes';
+  s.className = `state${settingsDirty() ? ' dirty' : ''}`;
+  $('settingsSave').disabled = gs.busy || !settingsDirty();
+  $('settingsDiscard').disabled = gs.busy || !settingsDirty();
+}
+
+function settingRow(spec) {
+  const def = gs.defaults[spec.key];
+  const input = h('input', {
+    type: isList(spec) ? 'text' : 'number',
+    value: showValue(spec, gs.values[spec.key]),
+    step: spec.type === 'int' ? 1 : 'any',
+    min: isList(spec) ? undefined : spec.min,
+    max: isList(spec) ? undefined : spec.max,
+    'aria-label': spec.label,
+    spellcheck: false,
+  });
+  const marks = () => {
+    const changed = !same(gs.values[spec.key], gs.saved[spec.key]);
+    const custom = !same(gs.values[spec.key], def);
+    row.classList.toggle('changed', changed);
+    reset.hidden = !custom;
+  };
+  input.addEventListener('input', () => {
+    gs.values[spec.key] = readValue(spec, input.value);
+    marks();
+    refreshSettingsBar();
+  });
+  const reset = h(
+    'button',
+    {
+      className: 'link',
+      title: 'Set back to the default',
+      onClick: () => {
+        gs.values[spec.key] = clone(def);
+        input.value = showValue(spec, def);
+        marks();
+        refreshSettingsBar();
+      },
+    },
+    'Reset to default',
+  );
+  const range = isList(spec)
+    ? `Comma separated, each ${spec.min}–${spec.max}${spec.ascending ? ', going up' : ''}`
+    : `${spec.min}–${spec.max}`;
+  const row = h(
+    'div',
+    { className: 'setting' },
+    h('div', { className: 'what' }, h('label', {}, spec.label), h('div', { className: 'help' }, spec.help)),
+    h(
+      'div',
+      { className: 'how' },
+      h('div', { className: 'input' }, input, spec.unit ? h('span', { className: 'unit' }, spec.unit) : null),
+      h('div', { className: 'hint' }, `${range} · default ${showValue(spec, def)}`, ' ', reset),
+    ),
+  );
+  marks();
+  return row;
+}
+
+function discardSettings() {
+  if (!confirm('Discard all unsaved changes to the game settings?')) return;
+  gs.values = clone(gs.saved);
+  gs.problems = [];
+  render();
+}
+
+async function saveSettings() {
+  gs.busy = true;
+  gs.problems = [];
+  render();
+  try {
+    const { updatedAt } = await api.saveSettings({ values: gs.values, baseUpdatedAt: gs.baseUpdatedAt });
+    gs.baseUpdatedAt = updatedAt;
+    gs.updatedBy = state.email;
+    gs.fromDefaults = false;
+    gs.saved = clone(gs.values);
+    toast('Saved. The game uses the new settings within about 30 seconds.', 'ok');
+  } catch (e) {
+    const problems = e?.details?.problems;
+    if (problems) gs.problems = problems;
+    else toast(errorText(e), 'bad');
+  } finally {
+    gs.busy = false;
     render();
   }
 }

@@ -23,14 +23,14 @@ export const guideEn: Guide = {
         points: [
           'Computer: Easy, Medium or Hard. Hard thinks several moves ahead.',
           'Pass & play: two people share one phone.',
-          'Play online: we find you an opponent. If nobody is free after 30 seconds you can play the computer instead.',
+          'Play online: we find you an opponent. If nobody is free after {botSeconds} seconds you can play the computer instead.',
           'Play with a friend: create a 6-letter code and send it by WhatsApp or SMS. Your friend types the code or taps the link.',
         ],
       },
       {
         heading: 'Online games',
         points: [
-          'You have 60 seconds for each move. If time runs out, you lose the game.',
+          'You have {turnSeconds} seconds for each move. If time runs out, you lose the game.',
           'If your connection drops, just open the app again: the game carries on where it was.',
           'The server checks every move, so nobody can cheat.',
           'After a game you can ask for a rematch (you swap sides) or add your opponent as a friend.',
@@ -40,9 +40,9 @@ export const guideEn: Guide = {
         heading: 'Ratings, coins and boards',
         points: [
           'Every online game changes your rating. Beating a stronger player earns more points.',
-          'Play online at a table of 10, 50, 200 or 1000 coins: the winner takes both stakes less a 10% house cut, and a draw refunds both. Collect the daily bonus in Profile: it grows each day you come back.',
-          'Spend coins on new boards in the Boards shop.',
-          'Bao Pro removes the ads between games and unlocks every board.',
+          'Play online at a table of {tables} coins: the winner takes both stakes less a {cut} house cut, and a draw refunds both. Collect the daily bonus in Profile: it grows each day you come back.',
+          'Spend coins on new boards in the Shop.',
+          'Bao Pro removes the ads between games, boosts the daily bonus and comes with its own board.',
         ],
       },
     ],

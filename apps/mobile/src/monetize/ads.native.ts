@@ -73,9 +73,13 @@ export function showRewarded(): Promise<boolean> {
   });
 }
 
-// Interstitials: at most one every 3rd finished game, and never within 3 minutes of the last.
-const EVERY_N_GAMES = 3;
-const MIN_GAP_MS = 3 * 60_000;
+// Interstitials: at most one every few finished games, and never too soon after the last.
+// How often is a remote setting (adsEveryGames, adsMinGapMinutes), passed in as `pacing`.
+export interface AdPacing {
+  /** Show one after this many finished games; 0 turns them off. */
+  everyGames: number;
+  minGapMs: number;
+}
 let gamesSinceAd = 0;
 let lastShown = 0;
 let interstitial: ReturnType<AdsModule['InterstitialAd']['createForAdRequest']> | null = null;
@@ -92,10 +96,10 @@ function preloadInterstitial() {
 }
 
 /** Call after a game has finished (never during play). */
-export async function maybeShowInterstitial(): Promise<void> {
+export async function maybeShowInterstitial(pacing: AdPacing): Promise<void> {
   gamesSinceAd++;
-  if (!interstitial || !interstitialLoaded) return;
-  if (gamesSinceAd < EVERY_N_GAMES || Date.now() - lastShown < MIN_GAP_MS) return;
+  if (pacing.everyGames <= 0 || !interstitial || !interstitialLoaded) return;
+  if (gamesSinceAd < pacing.everyGames || Date.now() - lastShown < pacing.minGapMs) return;
   gamesSinceAd = 0;
   lastShown = Date.now();
   await interstitial.show().catch(() => {});

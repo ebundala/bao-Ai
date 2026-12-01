@@ -23,14 +23,14 @@ export const guideSw: Guide = {
         points: [
           'Kompyuta: Rahisi, Wastani au Ngumu. Ngumu hufikiria hatua kadhaa mbele.',
           'Wawili kwa simu moja: watu wawili wanatumia simu moja.',
-          'Cheza mtandaoni: tunakutafutia mpinzani. Asipopatikana baada ya sekunde 30 unaweza kucheza na kompyuta.',
+          'Cheza mtandaoni: tunakutafutia mpinzani. Asipopatikana baada ya sekunde {botSeconds} unaweza kucheza na kompyuta.',
           'Cheza na rafiki: tengeneza namba ya herufi 6 uitume kwa WhatsApp au SMS. Rafiki yako anaandika namba au anagusa kiungo.',
         ],
       },
       {
         heading: 'Michezo ya mtandaoni',
         points: [
-          'Una sekunde 60 kwa kila hatua. Muda ukiisha, unashindwa mchezo.',
+          'Una sekunde {turnSeconds} kwa kila hatua. Muda ukiisha, unashindwa mchezo.',
           'Mtandao ukikatika, fungua programu tena: mchezo unaendelea pale ulipokuwa.',
           'Seva inakagua kila hatua, kwa hiyo hakuna anayeweza kudanganya.',
           'Baada ya mchezo unaweza kuomba mrudiane (mnabadilishana pande) au kumwongeza mpinzani kama rafiki.',
@@ -40,9 +40,9 @@ export const guideSw: Guide = {
         heading: 'Viwango, sarafu na mabao',
         points: [
           'Kila mchezo wa mtandaoni hubadilisha kiwango chako. Kumshinda mchezaji bora hukupa alama zaidi.',
-          'Cheza mtandaoni kwenye meza ya sarafu 10, 50, 200 au 1000: mshindi anachukua viingilio vyote ukiondoa 10% ya nyumba, na sare inarudisha viingilio. Chukua zawadi ya kila siku kwenye Wasifu: inakua kila siku unaporudi.',
-          'Tumia sarafu kununua mabao mapya kwenye duka la Mabao.',
-          'Bao Pro huondoa matangazo kati ya michezo na kufungua mabao yote.',
+          'Cheza mtandaoni kwenye meza ya sarafu {tables}: mshindi anachukua viingilio vyote ukiondoa {cut} ya nyumba, na sare inarudisha viingilio. Chukua zawadi ya kila siku kwenye Wasifu: inakua kila siku unaporudi.',
+          'Tumia sarafu kununua mabao mapya kwenye Duka.',
+          'Bao Pro huondoa matangazo kati ya michezo, huongeza zawadi ya kila siku na huja na bao lake.',
         ],
       },
     ],

@@ -1,4 +1,4 @@
-import { League, LEAGUE_DAYS, LEAGUE_FEES, leaguePool, VariantId } from '@bao/engine';
+import { League, leaguePool, VariantId } from '@bao/engine';
 import { router, Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -16,14 +16,18 @@ import { Body, Btn, Chip, codeField, field, Heading, Icon, Label, Panel, Screen 
 export default function LeaguesScreen() {
   const t = useTheme();
   const tr = useT();
-  const { uid } = useAccount();
+  const { uid, settings } = useAccount();
   const { coins } = useStake();
   const [mine, setMine] = useState<League[]>([]);
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [variant, setVariant] = useState<VariantId>(VARIANTS[0]!.id);
-  const [fee, setFee] = useState<number>(LEAGUE_FEES[1]);
-  const [days, setDays] = useState<number>(LEAGUE_DAYS[1]);
+  // Fees and lengths are remote settings: fall back to one that exists if they change.
+  const pick = (list: number[], wanted: number) => (list.includes(wanted) ? wanted : list[Math.min(1, list.length - 1)]!);
+  const [feePicked, setFee] = useState<number>(() => pick(settings.leagueFees, settings.leagueFees[1] ?? 0));
+  const [daysPicked, setDays] = useState<number>(() => pick(settings.leagueDays, settings.leagueDays[1] ?? 0));
+  const fee = pick(settings.leagueFees, feePicked);
+  const days = pick(settings.leagueDays, daysPicked);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,7 +57,7 @@ export default function LeaguesScreen() {
 
       <View style={styles.rules}>
         <Icon name="trophy" size={32} color={t.accent} />
-        <Body style={styles.rulesText}>{tr('league.rules')}</Body>
+        <Body style={styles.rulesText}>{tr('league.rules', { win: settings.leaguePointsWin, draw: settings.leaguePointsDraw })}</Body>
       </View>
 
       <Label style={{ marginTop: 4 }}>{tr('league.mine')}</Label>
@@ -107,13 +111,13 @@ export default function LeaguesScreen() {
         </View>
         <Label>{tr('league.fee')}</Label>
         <View style={styles.chips}>
-          {LEAGUE_FEES.map((f) => (
+          {settings.leagueFees.map((f) => (
             <Chip key={f} fill label={String(f)} on={f === fee} onPress={() => setFee(f)} />
           ))}
         </View>
         <Label>{tr('league.length')}</Label>
         <View style={styles.chips}>
-          {LEAGUE_DAYS.map((d) => (
+          {settings.leagueDays.map((d) => (
             <Chip key={d} fill label={tr('league.days', { n: d })} on={d === days} onPress={() => setDays(d)} />
           ))}
         </View>

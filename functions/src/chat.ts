@@ -1,9 +1,7 @@
-import { CHAT_MAX_LENGTH, ChatMessage, OnlineGame, QUICK_CHATS, QuickChat } from '@bao/engine';
+import { ChatMessage, DEFAULT_SETTINGS, GameSettings, OnlineGame, QUICK_CHATS, QuickChat } from '@bao/engine';
 import { GameError } from './logic';
 
-/** At most one message a second, and this many per player in one game. */
-export const CHAT_MIN_GAP_MS = 1000;
-export const CHAT_MAX_PER_GAME = 100;
+// Limits (gap between messages, messages per game, length) are remote settings.
 
 /** Per-player chat bookkeeping at games/{gameId}/chatMeta/{uid} (server-only). */
 export interface ChatMeta {
@@ -21,6 +19,7 @@ export function prepareChat(
   raw: { text?: unknown; quick?: unknown },
   meta: ChatMeta | undefined,
   now: number,
+  s: GameSettings = DEFAULT_SETTINGS,
 ): { message: ChatMessage; meta: ChatMeta } {
   if (!game) throw new GameError('not-found', 'No such game');
   if (!game.players.includes(uid)) throw new GameError('permission-denied', 'Only the players can chat in a game');
@@ -30,22 +29,22 @@ export function prepareChat(
     if (!QUICK_CHATS.includes(raw.quick as QuickChat)) throw new GameError('invalid-argument', 'Unknown message');
     message = { uid, quick: raw.quick as QuickChat, at: now };
   } else {
-    message = { uid, text: cleanChatText(raw.text), at: now };
+    message = { uid, text: cleanChatText(raw.text, s.chatMaxLength), at: now };
   }
   const m = meta ?? { last: 0, count: 0 };
-  if (m.count >= CHAT_MAX_PER_GAME) throw new GameError('failed-precondition', 'That’s enough chat for one game');
-  if (now - m.last < CHAT_MIN_GAP_MS) throw new GameError('failed-precondition', 'Slow down a little');
+  if (m.count >= s.chatMaxPerGame) throw new GameError('failed-precondition', 'That’s enough chat for one game');
+  if (now - m.last < s.chatMinGapSeconds * 1000) throw new GameError('failed-precondition', 'Slow down a little');
   return { message, meta: { last: now, count: m.count + 1 } };
 }
 
-/** Trims, drops control characters and squeezes whitespace; 1 to CHAT_MAX_LENGTH characters. */
-export function cleanChatText(raw: unknown): string {
+/** Trims, drops control characters and squeezes whitespace; 1 to `maxLength` characters. */
+export function cleanChatText(raw: unknown, maxLength = DEFAULT_SETTINGS.chatMaxLength): string {
   if (typeof raw !== 'string') throw new GameError('invalid-argument', 'Write a message');
   const text = raw
     .replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   if (!text) throw new GameError('invalid-argument', 'Write a message');
-  if ([...text].length > CHAT_MAX_LENGTH) throw new GameError('invalid-argument', `Messages are up to ${CHAT_MAX_LENGTH} characters`);
+  if ([...text].length > maxLength) throw new GameError('invalid-argument', `Messages are up to ${maxLength} characters`);
   return text;
 }
