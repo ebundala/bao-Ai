@@ -15,12 +15,14 @@ interface Props {
   /** Bao nyumba (house) pits get a square outline. */
   square?: boolean;
   label?: string;
+  /** How far below the pit the count sits, as a share of its size (full hand pits need more). */
+  countDrop?: number;
   onPress?: () => void;
 }
 
 const MAX_DOTS = 12;
 
-function PitView({ count, size, legal, selected, active, captured, square, label, onPress }: Props) {
+function PitView({ count, size, legal, selected, active, captured, square, label, countDrop = 0.1, onPress }: Props) {
   const t = useTheme();
   const b = useBoardColors();
   const scale = useSharedValue(1);
@@ -58,7 +60,7 @@ function PitView({ count, size, legal, selected, active, captured, square, label
         <View pointerEvents="none" style={[styles.floor, { borderRadius: square ? size * 0.12 : size / 2, backgroundColor: shade(b.pit, 0.1) }]} />
         <SeedDots count={count} size={size} />
         {count > 0 && (
-          <Text style={[styles.count, { color: b.seed, fontSize: Math.max(10, size / 5), bottom: -size * 0.1 }]}>{count}</Text>
+          <Text style={[styles.count, { color: b.seed, fontSize: Math.max(10, size / 5), bottom: -size * countDrop }]}>{count}</Text>
         )}
       </Animated.View>
     </Pressable>

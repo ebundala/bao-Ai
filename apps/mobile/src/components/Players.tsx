@@ -106,7 +106,7 @@ export function StorePit({ count, size, label }: { count: number; size: number; 
   const b = useBoardColors();
   return (
     <LinearGradient colors={[shade(b.wood, 0.14), shade(b.wood, -0.18)]} style={[styles.pod, { borderColor: b.woodEdge }]}>
-      <Pit count={count} size={size} label={label} />
+      <Pit count={count} size={size} label={label} countDrop={0.2} />
     </LinearGradient>
   );
 }
