@@ -1,10 +1,11 @@
-import { AD_REWARD, BoardColors, BoardDef, DEFAULT_THEME, MIN_STAKE, REFILL_REWARD, ThemeId } from '@bao/engine';
+import { AD_REWARD, BoardDef, BoardLook, boardLook, DEFAULT_THEME, MIN_STAKE, REFILL_REWARD, ThemeId } from '@bao/engine';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { memo, ReactNode, useEffect, useRef, useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Pit } from '@/components/Pit';
+import { WoodSurface } from '@/components/WoodSurface';
 import { useT } from '@/i18n';
 import { useMonetize } from '@/monetize/context';
 import { track } from '@/monitoring/analytics';
@@ -18,14 +19,15 @@ import { Coin } from '@/components/Coin';
 import { useStake } from '@/components/Stake';
 
 /** A strip of the board's pits in its own colours, on its own wood. */
-const Preview = memo(function Preview({ colors: c }: { colors: BoardColors }) {
+const Preview = memo(function Preview({ look: c }: { look: BoardLook }) {
   return (
     <BoardColorsOverride.Provider value={c}>
-      <LinearGradient colors={[shade(c.wood, 0.14), shade(c.wood, -0.18)]} style={[styles.preview, { borderColor: c.woodEdge, borderBottomColor: shade(c.woodEdge, -0.3) }]}>
+      <View style={[styles.preview, { backgroundColor: c.wood, borderColor: c.woodEdge, borderBottomColor: shade(c.woodEdge, -0.3) }]}>
+        <WoodSurface look={c} radius={14} />
         {[2, 4, 1, 3, 2, 5].map((n, i) => (
           <Pit key={i} count={n} size={40} />
         ))}
-      </LinearGradient>
+      </View>
     </BoardColorsOverride.Provider>
   );
 });
@@ -222,7 +224,7 @@ export default function ShopScreen() {
         const label = on ? tr('shop.inUse') : has ? tr('shop.use') : lockedPro ? tr('pro.go') : tr('shop.buy', { price });
         return (
           <Panel key={id} border={on ? '#3BD16F' : '#4B2C78'} style={styles.card}>
-            <Preview colors={b.colors} />
+            <Preview look={boardLook(b)} />
             <View style={styles.info}>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.name, { color: t.text }]}>{b.name}</Text>

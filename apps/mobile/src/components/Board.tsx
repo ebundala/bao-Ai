@@ -1,5 +1,4 @@
 import { Variant } from '@bao/engine';
-import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, Text, View } from 'react-native';
 import { boardLayout, pitCenter } from '@/game/boardLayout';
 import { BOARD_PADDING, useBoardSizing } from '@/game/useBoardSizing';
@@ -10,6 +9,7 @@ import { fonts } from '@/theme';
 import { shade } from '@/ui/color';
 import { Pit, SeedDots } from './Pit';
 import { SowingHand } from './SowingHand';
+import { WoodSurface } from './WoodSurface';
 
 interface Props {
   info: VariantInfo;
@@ -85,18 +85,9 @@ export function Board({ info, variant, frame, legalPits, selectedPit, squarePits
         { flexDirection: 'row', backgroundColor: t.wood, borderColor: t.woodEdge, padding: BOARD_PADDING },
       ]}
     >
-      {/* The board's carved edge below it, then the wood: lit from above, with a fine grain. */}
+      {/* The board's carved edge below it, then the wood (lit from above; textured or grained). */}
       <View pointerEvents="none" style={[styles.lip, { backgroundColor: shade(t.woodEdge, -0.35) }]} />
-      <LinearGradient
-        pointerEvents="none"
-        colors={[shade(t.wood, 0.14), t.wood, shade(t.wood, -0.18)]}
-        style={styles.wood}
-      />
-      <View pointerEvents="none" style={styles.grain}>
-        {Array.from({ length: 7 }, (_, i) => (
-          <View key={i} style={[styles.grainLine, { top: `${8 + i * 14}%`, backgroundColor: shade(t.woodEdge, -0.1) }]} />
-        ))}
-      </View>
+      <WoodSurface look={t} radius={19} grain />
       {info.stores && store(layout.firstStore)}
       <View>
         {layout.grid.map((row, r) => (
@@ -131,9 +122,6 @@ const styles = StyleSheet.create({
     elevation: 10,
   },
   lip: { position: 'absolute', left: -3, right: -3, top: 6, bottom: -9, borderRadius: 22 },
-  wood: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: 19 },
-  grain: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: 19, overflow: 'hidden', opacity: 0.18 },
-  grainLine: { position: 'absolute', left: 0, right: 0, height: 1.5 },
   storeFloor: { position: 'absolute', top: '10%', left: '9%', right: '9%', bottom: '3%' },
   row: { flexDirection: 'row' },
   grooveRow: { borderTopWidth: 3, marginTop: 4, paddingTop: 4 },

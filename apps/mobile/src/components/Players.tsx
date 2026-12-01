@@ -13,6 +13,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useBoardColors } from '@/online/account';
+import { WoodSurface } from './WoodSurface';
 import { fonts, useTheme } from '@/theme';
 import { BOT_LOOK, BotFace } from '@/ui/BotFace';
 import { shade } from '@/ui/color';
@@ -105,9 +106,10 @@ export function Avatar({
 export function StorePit({ count, size, label }: { count: number; size: number; label: string }) {
   const b = useBoardColors();
   return (
-    <LinearGradient colors={[shade(b.wood, 0.14), shade(b.wood, -0.18)]} style={[styles.pod, { borderColor: b.woodEdge }]}>
+    <View style={[styles.pod, { backgroundColor: b.wood, borderColor: b.woodEdge }]}>
+      <WoodSurface look={b} radius={11} />
       <Pit count={count} size={size} label={label} countAt={{ drop: 0.14, right: -0.06 }} />
-    </LinearGradient>
+    </View>
   );
 }
 

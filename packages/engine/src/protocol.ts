@@ -126,6 +126,25 @@ export interface BoardColors {
   seedShade: string;
 }
 
+/**
+ * An image laid over a board's wood (and its hand pits), e.g. a photo of carved wood or a
+ * printed cloth. The board's colours still draw underneath: they show while the image loads,
+ * when it can't be fetched, and in the pits, rims and seeds.
+ */
+export interface BoardTexture {
+  /** An https image URL (PNG, JPEG or WebP), e.g. a file in Firebase Storage or Hosting. */
+  url: string;
+  /** `cover` (default) stretches one image over the board; `tile` repeats it. */
+  mode?: 'cover' | 'tile';
+  /** How strongly it shows over the wood colour, 0–1 (default 1). */
+  opacity?: number;
+}
+
+/** A board's whole look: its colours and, optionally, a texture over the wood. */
+export interface BoardLook extends BoardColors {
+  texture?: BoardTexture;
+}
+
 /** A board in the shop catalog. */
 export interface BoardDef {
   id: ThemeId;
@@ -140,7 +159,11 @@ export interface BoardDef {
    */
   onSale?: boolean;
   colors: BoardColors;
+  texture?: BoardTexture;
 }
+
+/** How a catalog board is drawn. */
+export const boardLook = (b: BoardDef): BoardLook => (b.texture ? { ...b.colors, texture: b.texture } : b.colors);
 
 /**
  * The shop's boards live in Firestore at SHOP_CONFIG (field `boards`: BoardDef[], in shop
@@ -165,6 +188,17 @@ export const DEFAULT_BOARDS: BoardDef[] = [
 const COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const COLOR_KEYS: (keyof BoardColors)[] = ['wood', 'woodEdge', 'pit', 'pitRim', 'seed', 'seedShade'];
 
+/** A usable texture, or none (a bad texture drops only the texture, not the board). */
+function parseTexture(raw: unknown): BoardTexture | undefined {
+  const r = raw as Partial<BoardTexture> | null | undefined;
+  if (!r || typeof r !== 'object' || typeof r.url !== 'string') return undefined;
+  if (!/^https:\/\/[^\s]+$/.test(r.url) || r.url.length > 1000) return undefined;
+  const texture: BoardTexture = { url: r.url };
+  if (r.mode === 'tile') texture.mode = 'tile';
+  if (typeof r.opacity === 'number' && r.opacity >= 0 && r.opacity < 1) texture.opacity = r.opacity;
+  return texture;
+}
+
 function parseBoard(raw: unknown): BoardDef | null {
   const r = raw as Partial<BoardDef> | null;
   if (!r || typeof r !== 'object') return null;
@@ -174,6 +208,8 @@ function parseBoard(raw: unknown): BoardDef | null {
   const c = r.colors as Partial<BoardColors> | undefined;
   if (!c || typeof c !== 'object' || !COLOR_KEYS.every((k) => typeof c[k] === 'string' && COLOR.test(c[k]!))) return null;
   const board: BoardDef = { id: r.id, name: r.name.trim(), price: r.price, colors: Object.fromEntries(COLOR_KEYS.map((k) => [k, c[k]!])) as unknown as BoardColors };
+  const texture = parseTexture(r.texture);
+  if (texture) board.texture = texture;
   if (r.pro === true) board.pro = true;
   if (r.onSale === false) board.onSale = false;
   return board;

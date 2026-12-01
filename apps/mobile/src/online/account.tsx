@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { BoardColors, BoardDef, DEFAULT_BOARDS, DEFAULT_THEME, findBoard, isProActive, parseBoards, Profile, ThemeId, Wallet } from '@bao/engine';
-import { createContext, ReactNode, useContext, useEffect, useState } from 'react';
+import { BoardDef, BoardLook, boardLook, DEFAULT_BOARDS, DEFAULT_THEME, findBoard, isProActive, parseBoards, Profile, ThemeId, Wallet } from '@bao/engine';
+import { createContext, ReactNode, useContext, useEffect, useMemo, useState } from 'react';
+import { prefetchTextures } from '@/components/WoodSurface';
 import { watchBoards, watchProfile, watchWallet } from './api';
 import { identify } from '@/monitoring/analytics';
 import { setCrashUser } from '@/monitoring/sentry';
@@ -68,6 +69,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     return watchBoards((b) => {
       live = true;
       setBoards(b);
+      prefetchTextures(b.map(boardLook));
       AsyncStorage.setItem(BOARDS_KEY, JSON.stringify({ boards: b })).catch(() => {});
     });
   }, [online]);
@@ -151,11 +153,13 @@ export const equippedTheme = (w: Wallet | null, boards: BoardDef[]): ThemeId => 
 };
 
 /** Lets the shop preview a board the player doesn't own yet. */
-export const BoardColorsOverride = createContext<BoardColors | null>(null);
+export const BoardColorsOverride = createContext<BoardLook | null>(null);
 
 /** Colors of the board the player has equipped (or the one being previewed). */
-export function useBoardColors(): BoardColors {
+export function useBoardColors(): BoardLook {
   const { wallet, boards } = useAccount();
   const override = useContext(BoardColorsOverride);
-  return override ?? (findBoard(boards, equippedTheme(wallet, boards)) ?? DEFAULT_BOARDS[0]!).colors;
+  const board = findBoard(boards, equippedTheme(wallet, boards)) ?? DEFAULT_BOARDS[0]!;
+  const look = useMemo(() => boardLook(board), [board]);
+  return override ?? look;
 }

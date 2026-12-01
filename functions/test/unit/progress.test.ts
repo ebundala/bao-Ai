@@ -181,6 +181,22 @@ describe('shop catalog', () => {
     expect(boards[1]!.onSale).toBe(false);
   });
 
+  it('reads board textures, dropping only a bad texture (not its board)', () => {
+    const url = 'https://bao-mancala.web.app/boards/teak.webp';
+    const [, tiled, cover, bad, http] = parseBoards({
+      boards: [
+        { id: 'tiled', name: 'T', price: 1, colors, texture: { url, mode: 'tile', opacity: 0.6 } },
+        { id: 'cover', name: 'C', price: 1, colors, texture: { url, mode: 'stretch', opacity: 3 } },
+        { id: 'bad', name: 'B', price: 1, colors, texture: { url: 'javascript:alert(1)' } },
+        { id: 'http', name: 'H', price: 1, colors, texture: { url: 'http://example.com/a.png' } },
+      ],
+    });
+    expect(tiled!.texture).toEqual({ url, mode: 'tile', opacity: 0.6 });
+    expect(cover!.texture).toEqual({ url });
+    expect(bad!.texture).toBeUndefined();
+    expect(http!.texture).toBeUndefined();
+  });
+
   it('falls back to the built-in boards without a usable document, and always has Classic', () => {
     expect(parseBoards(null)).toEqual(DEFAULT_BOARDS);
     expect(parseBoards({ boards: 'nope' })).toEqual(DEFAULT_BOARDS);
