@@ -25,7 +25,7 @@ const SWIPE_MIN = 40;
 const BOARD_FADE_IN = 320;
 
 const TABS: [StringKey, '/shop' | '/leaderboard' | '/guide' | '/profile', IconName][] = [
-  ['home.boards', '/shop', 'board'],
+  ['home.shop', '/shop', 'shop'],
   ['home.leaderboard', '/leaderboard', 'ranks'],
   ['home.guide', '/guide', 'book'],
   ['home.profile', '/profile', 'user'],

@@ -33,6 +33,18 @@ function Preview({ id }: { id: ThemeId }) {
   );
 }
 
+/** A coin bag: a gold bag with a coin on its front. */
+function CoinBag() {
+  return (
+    <View style={styles.bag}>
+      <Icon name="shop" size={32} color="#FFC93C" stroke={2} />
+      <View style={styles.bagCoin}>
+        <Coin size={16} spin={false} />
+      </View>
+    </View>
+  );
+}
+
 export default function ShopScreen() {
   const t = useTheme();
   const tr = useT();
@@ -80,7 +92,7 @@ export default function ShopScreen() {
 
   const storeButton = (item: StoreItem) => (
     <Btn key={item.id} tone="plum" size="md" disabled={shopBusy} onPress={() => run(() => m.buyCoins(item))} a11yLabel={`${item.title}, ${item.price}`} faceStyle={styles.rowFace}>
-      <Coin size={24} spin={false} />
+      <CoinBag />
       <Text style={[styles.rowTitle, { color: t.text }]}>{item.title}</Text>
       <Text style={[styles.rowValue, { color: t.accent }]}>{item.price}</Text>
     </Btn>
@@ -121,7 +133,7 @@ export default function ShopScreen() {
         </LinearGradient>
       )}
 
-      <Heading style={{ marginTop: 4 }}>{tr('shop.title')}</Heading>
+      <Heading style={{ marginTop: 4 }}>{tr('shop.boards')}</Heading>
       {IDS.map((id) => {
         const has = usable(id);
         const proBoard = !!THEMES[id].pro;
@@ -192,6 +204,8 @@ const styles = StyleSheet.create({
   name: { fontSize: 19, fontFamily: fonts.display },
   inUse: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 12, borderRadius: 14, borderWidth: 2, borderColor: '#3BD16F' },
   inUseText: { fontFamily: fonts.black, fontSize: 14, color: '#3BD16F' },
+  bag: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
+  bagCoin: { position: 'absolute', bottom: 5, alignSelf: 'center' },
   rowFace: { justifyContent: 'flex-start', gap: 10 },
   rowTitle: { flex: 1, fontFamily: fonts.black, fontSize: 15 },
   rowValue: { fontFamily: fonts.display, fontSize: 18 },
