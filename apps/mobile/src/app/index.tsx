@@ -191,7 +191,7 @@ export default function Home() {
             <Pressable
               accessibilityRole="link"
               accessibilityLabel={tr('coins.label', { n: coins ?? 0 })}
-              onPress={() => router.push('/shop')}
+              onPress={() => router.push({ pathname: '/shop', params: { tab: 'coins' } })}
               style={({ pressed }) => [styles.coins, { opacity: pressed ? 0.7 : 1 }]}
             >
               <Coin size={24} />

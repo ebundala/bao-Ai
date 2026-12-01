@@ -1,8 +1,8 @@
 import { AD_REWARD, MIN_STAKE, REFILL_REWARD, THEMES, ThemeId } from '@bao/engine';
-import { Stack } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Pit } from '@/components/Pit';
 import { BOARD_COLORS } from '@/game/themes';
 import { useT } from '@/i18n';
@@ -12,7 +12,7 @@ import type { StoreItem } from '@/monetize/purchases.types';
 import { BoardColorsOverride, equippedTheme, useAccount } from '@/online/account';
 import { buyTheme, equipTheme, errorText } from '@/online/api';
 import { fonts, useTheme } from '@/theme';
-import { Body, Btn, Heading, Icon, Panel, Screen } from '@/ui';
+import { Body, Btn, Icon, Panel, Screen } from '@/ui';
 import { shade } from '@/ui/color';
 import { Coin } from '@/components/Coin';
 import { useStake } from '@/components/Stake';
@@ -45,9 +45,42 @@ function CoinBag() {
   );
 }
 
+type Tab = 'boards' | 'coins';
+
+/** The two halves of the shop, as tabs under Bao Pro. */
+function Tabs({ tab, onChange }: { tab: Tab; onChange: (tab: Tab) => void }) {
+  const tr = useT();
+  const tabs: [Tab, string][] = [
+    ['boards', tr('shop.boards')],
+    ['coins', tr('shop.getCoins')],
+  ];
+  return (
+    <View style={styles.tabs} accessibilityRole="tablist">
+      {tabs.map(([id, label]) => {
+        const on = tab === id;
+        return (
+          <Pressable
+            key={id}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            onPress={() => onChange(id)}
+            style={[styles.tab, on && styles.tabOn]}
+          >
+            {id === 'coins' ? <Coin size={20} spin={false} /> : <Icon name="board" size={22} color={on ? '#4A2300' : '#C9B6E8'} />}
+            <Text style={[styles.tabText, { color: on ? '#4A2300' : '#C9B6E8' }]}>{label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 export default function ShopScreen() {
   const t = useTheme();
   const tr = useT();
+  // The coin pill on the home screen opens the shop on its coins tab.
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const [tab, setTab] = useState<Tab>(params.tab === 'coins' ? 'coins' : 'boards');
   const { wallet, online } = useAccount();
   const m = useMonetize();
   const [shopBusy, setShopBusy] = useState(false);
@@ -133,8 +166,8 @@ export default function ShopScreen() {
         </LinearGradient>
       )}
 
-      <Heading style={{ marginTop: 4 }}>{tr('shop.boards')}</Heading>
-      {IDS.map((id) => {
+      <Tabs tab={tab} onChange={setTab} />
+      {tab === 'boards' && IDS.map((id) => {
         const has = usable(id);
         const proBoard = !!THEMES[id].pro;
         const viaPro = has && !owned.has(id);
@@ -173,19 +206,23 @@ export default function ShopScreen() {
         );
       })}
 
-      {online && (m.adsReady || m.items.length > 0) && (
-        <Panel>
-          <Heading>{tr('shop.getCoins')}</Heading>
-          {m.adsReady && (
-            <Btn tone="blue" size="md" disabled={shopBusy} onPress={() => run(m.watchAdForCoins)} a11yLabel={`${tr('shop.watchAd')}, +${adReward}`} faceStyle={styles.rowFace}>
-              <Icon name="video" size={24} color="#FFF4E0" />
-              <Text style={[styles.rowTitle, { color: t.text }]}>{tr('shop.watchAd')}</Text>
-              <Text style={[styles.rowValue, { color: t.accent }]}>+{adReward}</Text>
-            </Btn>
-          )}
-          {m.items.map(storeButton)}
-        </Panel>
-      )}
+      {tab === 'coins' &&
+        (online && (m.adsReady || m.items.length > 0) ? (
+          <Panel>
+            {m.adsReady && (
+              <Btn tone="blue" size="md" disabled={shopBusy} onPress={() => run(m.watchAdForCoins)} a11yLabel={`${tr('shop.watchAd')}, +${adReward}`} faceStyle={styles.rowFace}>
+                <Icon name="video" size={24} color="#FFF4E0" />
+                <Text style={[styles.rowTitle, { color: t.text }]}>{tr('shop.watchAd')}</Text>
+                <Text style={[styles.rowValue, { color: t.accent }]}>+{adReward}</Text>
+              </Btn>
+            )}
+            {m.items.map(storeButton)}
+          </Panel>
+        ) : (
+          <Panel>
+            <Body muted style={{ textAlign: 'center' }}>{tr('shop.noBags')}</Body>
+          </Panel>
+        ))}
     </Screen>
   );
 }
@@ -204,6 +241,10 @@ const styles = StyleSheet.create({
   name: { fontSize: 19, fontFamily: fonts.display },
   inUse: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 12, borderRadius: 14, borderWidth: 2, borderColor: '#3BD16F' },
   inUseText: { fontFamily: fonts.black, fontSize: 14, color: '#3BD16F' },
+  tabs: { flexDirection: 'row', gap: 6, padding: 5, borderRadius: 18, backgroundColor: '#1A0F2E', borderWidth: 2, borderColor: '#4B2C78', marginTop: 4 },
+  tab: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 46, borderRadius: 13 },
+  tabOn: { backgroundColor: '#FFC93C', boxShadow: '0px 3px 0px #B7791F' },
+  tabText: { fontFamily: fonts.display, fontSize: 18 },
   bag: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
   bagCoin: { position: 'absolute', bottom: 5, alignSelf: 'center' },
   rowFace: { justifyContent: 'flex-start', gap: 10 },

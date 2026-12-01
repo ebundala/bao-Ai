@@ -265,6 +265,7 @@ export const sw: Record<StringKey, string> = {
   'shop.have': 'Una sarafu {n}',
   'shop.earn': 'Shinda sarafu kwenye meza za mtandaoni, endeleza zawadi yako ya kila siku, au tazama tangazo.',
   'shop.getCoins': 'Mifuko ya sarafu',
+  'shop.noBags': 'Mifuko ya sarafu haiuzwi sasa hivi. Shinda sarafu kwenye meza za mtandaoni au endeleza mfululizo wako wa kila siku.',
   'shop.watchAd': 'Tazama tangazo',
   'shop.restore': 'Rejesha manunuzi',
   'shop.inUse': 'Linatumika',

@@ -269,6 +269,7 @@ export const en = {
   'shop.have': 'You have {n} coins',
   'shop.earn': 'Win coins at the online tables, keep up your daily streak, or watch an ad.',
   'shop.getCoins': 'Coin bags',
+  'shop.noBags': 'Coin bags aren’t on sale right now. Win coins at the online tables or keep up your daily streak.',
   'shop.watchAd': 'Watch an ad',
   'shop.restore': 'Restore purchases',
   'shop.inUse': 'In use',
