@@ -24,12 +24,21 @@
   "hosting": {
     "public": "apps/mobile/dist",
     "predeploy": [
-      "pnpm --dir apps/mobile exec expo export --platform web"
+      "pnpm --dir apps/mobile exec expo export --platform web",
+      "rm -rf apps/mobile/dist/admin && cp -r apps/admin apps/mobile/dist/admin"
     ],
     "ignore": [
       "firebase.json"
     ],
     "rewrites": [
+      {
+        "source": "/admin/**",
+        "destination": "/admin/index.html"
+      },
+      {
+        "source": "/admin",
+        "destination": "/admin/index.html"
+      },
       {
         "source": "**",
         "destination": "/index.html"
@@ -42,6 +51,23 @@
           {
             "key": "Content-Type",
             "value": "application/json"
+          }
+        ]
+      },
+      {
+        "source": "/admin/**",
+        "headers": [
+          {
+            "key": "X-Frame-Options",
+            "value": "DENY"
+          },
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          },
+          {
+            "key": "X-Robots-Tag",
+            "value": "noindex"
           }
         ]
       }
@@ -60,6 +86,15 @@
     },
     "ui": {
       "enabled": false
+    },
+    "hosting": {
+      "port": 5000
+    },
+    "storage": {
+      "port": 9199
     }
+  },
+  "storage": {
+    "rules": "firebase/storage.rules"
   }
 }

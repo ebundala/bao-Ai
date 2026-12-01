@@ -1,11 +1,13 @@
-import { initializeApp } from 'firebase-admin/app';
+import { applicationDefault, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, Transaction } from 'firebase-admin/firestore';
-import { timingSafeEqual } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { getStorage } from 'firebase-admin/storage';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import { CallableRequest, HttpsError, onCall, onRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { PgsLink, pgsDecision, playerFromAuthCode } from './playGames';
+import { downloadUrl, imageKind, MAX_TEXTURE_BYTES, ownersFromPolicy, texturePath } from './admin';
 import {
   applySubmittedMove,
   checkJoin,
@@ -26,6 +28,8 @@ import {
 } from './logic';
 import {
   BoardDef,
+  checkBoards,
+  DEFAULT_BOARDS,
   parseBoards,
   SHOP_CONFIG,
   Friend,
@@ -892,3 +896,144 @@ export const playGamesSignIn = onCall({ region: REGION, secrets: [googleWebClien
     return { linked: false as const, token: await getAuth().createCustomToken(decision.uid) };
   }),
 );
+
+// ——— Admin portal (Hosting /admin): remote settings, for the project's Owners only ———
+
+const emulated = process.env.FUNCTIONS_EMULATOR === 'true';
+const projectId = process.env.GCLOUD_PROJECT ?? process.env.GOOGLE_CLOUD_PROJECT ?? '';
+let ownerCache: { emails: string[]; at: number } | null = null;
+const OWNER_CACHE_MS = 5 * 60_000;
+
+/** The project's Owners, from its IAM policy (cached for a few minutes). */
+async function projectOwners(): Promise<string[]> {
+  // The emulator can't read IAM: local testing names its admins in ADMIN_EMAILS.
+  if (emulated) return (process.env.ADMIN_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
+  if (ownerCache && Date.now() - ownerCache.at < OWNER_CACHE_MS) return ownerCache.emails;
+  const { access_token } = await applicationDefault().getAccessToken();
+  const res = await fetch(`https://cloudresourcemanager.googleapis.com/v1/projects/${projectId}:getIamPolicy`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${access_token}`, 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  if (!res.ok) {
+    console.error('getIamPolicy failed', res.status, await res.text());
+    throw new HttpsError('internal', 'Couldn’t check the project’s owners. The functions’ service account needs permission to read the project’s IAM policy (e.g. the Viewer role).');
+  }
+  ownerCache = { emails: ownersFromPolicy(await res.json()), at: Date.now() };
+  return ownerCache.emails;
+}
+
+/** Lets the call through only for a project Owner signed in with a verified Google account. */
+async function requireOwner(req: CallableRequest): Promise<string> {
+  uidOf(req);
+  const token = req.auth!.token;
+  const email = typeof token.email === 'string' ? token.email.toLowerCase() : '';
+  if (!email || token.email_verified !== true) throw new HttpsError('permission-denied', 'Sign in with the Google account that owns this project');
+  if (!(await projectOwners()).includes(email)) {
+    throw new HttpsError('permission-denied', `${email} isn’t an Owner of ${projectId}. Ask an Owner to add you in the Google Cloud console (IAM).`);
+  }
+  return email;
+}
+
+const shopRef = () => db.collection(SHOP_CONFIG.collection).doc(SHOP_CONFIG.doc);
+
+/** Who's signed in to the portal, once they're confirmed as an Owner. */
+export const adminStatus = onCall({ region: REGION }, async (req) => {
+  const email = await requireOwner(req);
+  return { email, project: projectId };
+});
+
+/** The shop catalog to edit: the saved document, or the built-in boards if there's none yet. */
+export const adminGetShop = onCall({ region: REGION }, async (req) => {
+  await requireOwner(req);
+  const snap = await shopRef().get();
+  const data = snap.data() as { boards?: unknown; updatedAt?: number; updatedBy?: string } | undefined;
+  return {
+    boards: Array.isArray(data?.boards) ? data.boards : DEFAULT_BOARDS,
+    saved: snap.exists,
+    updatedAt: data?.updatedAt ?? null,
+    updatedBy: data?.updatedBy ?? null,
+  };
+});
+
+/**
+ * Saves the shop catalog after checking every board. `baseUpdatedAt` is the version the
+ * portal loaded: if someone saved since, the save is refused rather than overwriting them.
+ */
+export const adminSaveShop = onCall({ region: REGION }, async (req) => {
+  const email = await requireOwner(req);
+  const { boards: list, baseUpdatedAt } = (req.data ?? {}) as { boards?: unknown; baseUpdatedAt?: number | null };
+  const { problems, boards } = checkBoards(list);
+  if (problems.length) throw new HttpsError('invalid-argument', problems.join('\n'), { problems });
+  return db.runTransaction(async (tx) => {
+    const current = (await tx.get(shopRef())).data() as { updatedAt?: number } | undefined;
+    if ((current?.updatedAt ?? null) !== (baseUpdatedAt ?? null)) {
+      throw new HttpsError('aborted', 'The boards were changed since you loaded them. Reload to see the latest, then make your changes again.');
+    }
+    const updatedAt = Date.now();
+    // Plain JSON: Firestore rejects undefined fields.
+    tx.set(shopRef(), { boards: JSON.parse(JSON.stringify(boards)), updatedAt, updatedBy: email });
+    return { updatedAt, count: boards.length };
+  });
+});
+
+/** How many players own a board (before deleting it, which turns theirs back into Classic). */
+export const adminBoardOwners = onCall({ region: REGION }, async (req) => {
+  await requireOwner(req);
+  const id = (req.data ?? {}).id;
+  if (typeof id !== 'string' || !id) throw new HttpsError('invalid-argument', 'Which board?');
+  const count = await db.collection('wallets').where('owned', 'array-contains', id).count().get();
+  return { owners: count.data().count };
+});
+
+/**
+ * Stores a texture image (PNG, JPEG or WebP, base64) in Cloud Storage and returns a public
+ * link for a board's texture. Files are named by content, so re-uploading is harmless.
+ */
+export const adminUploadTexture = onCall({ region: REGION, memory: '512MiB' }, async (req) => {
+  await requireOwner(req);
+  const raw = (req.data ?? {}).data;
+  if (typeof raw !== 'string' || !raw) throw new HttpsError('invalid-argument', 'No image');
+  const data = Buffer.from(raw, 'base64');
+  if (data.length > MAX_TEXTURE_BYTES) {
+    throw new HttpsError('invalid-argument', `That image is ${(data.length / 1e6).toFixed(1)} MB; keep textures under ${MAX_TEXTURE_BYTES / 1e6} MB (WebP or JPEG, about 1024 px wide for the wood, 256 px for pits).`);
+  }
+  const kind = imageKind(data);
+  if (!kind) throw new HttpsError('invalid-argument', 'Use a PNG, JPEG or WebP image');
+  const noStorage = () => new HttpsError('failed-precondition', 'Cloud Storage isn’t set up: open Storage in the Firebase console and click Get started.');
+  let bucket;
+  try {
+    bucket = getStorage().bucket();
+  } catch {
+    throw noStorage();
+  }
+  try {
+    return await saveTexture(bucket, data, kind);
+  } catch (e) {
+    if ((e as { code?: number }).code === 404) throw noStorage();
+    throw e;
+  }
+});
+
+async function saveTexture(bucket: ReturnType<ReturnType<typeof getStorage>['bucket']>, data: Buffer, kind: { ext: string; contentType: string }) {
+  const path = texturePath(data, kind.ext);
+  const file = bucket.file(path);
+  const [exists] = await file.exists();
+  let token: string | undefined;
+  if (exists) {
+    const [meta] = await file.getMetadata();
+    token = (meta.metadata?.firebaseStorageDownloadTokens as string | undefined)?.split(',')[0];
+  }
+  if (!token) {
+    token = randomUUID();
+    await file.save(data, {
+      resumable: false,
+      metadata: {
+        contentType: kind.contentType,
+        cacheControl: 'public, max-age=31536000, immutable',
+        metadata: { firebaseStorageDownloadTokens: token },
+      },
+    });
+  }
+  return { url: downloadUrl(bucket.name, path, token, process.env.FIREBASE_STORAGE_EMULATOR_HOST), bytes: data.length };
+}

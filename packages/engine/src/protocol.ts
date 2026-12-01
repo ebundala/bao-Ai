@@ -195,26 +195,52 @@ export const DEFAULT_BOARDS: BoardDef[] = [
 const COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const COLOR_KEYS: (keyof BoardColors)[] = ['wood', 'woodEdge', 'pit', 'pitRim', 'seed', 'seedShade'];
 
+/** Texture images must be https (or a local emulator while developing). */
+const TEXTURE_URL = /^(?:https:\/\/|http:\/\/(?:localhost|127\.0\.0\.1|10\.0\.2\.2)(?::\d+)?\/)[^\s]+$/;
+
+/** What's wrong with a texture, or null if it's usable. */
+export function textureProblem(raw: unknown): string | null {
+  const r = raw as Partial<BoardTexture> | null | undefined;
+  if (!r || typeof r !== 'object') return 'must be an object with a url';
+  if (typeof r.url !== 'string' || !TEXTURE_URL.test(r.url) || r.url.length > 1000) return 'needs an https image url';
+  if (r.mode !== undefined && r.mode !== 'cover' && r.mode !== 'tile') return 'mode must be cover or tile';
+  if (r.opacity !== undefined && (typeof r.opacity !== 'number' || !(r.opacity >= 0 && r.opacity <= 1))) return 'opacity must be between 0 and 1';
+  return null;
+}
+
 /** A usable texture, or none (a bad texture drops only the texture, not the board). */
 function parseTexture(raw: unknown): BoardTexture | undefined {
   const r = raw as Partial<BoardTexture> | null | undefined;
-  if (!r || typeof r !== 'object' || typeof r.url !== 'string') return undefined;
-  if (!/^https:\/\/[^\s]+$/.test(r.url) || r.url.length > 1000) return undefined;
+  // Lenient: a usable url keeps the texture; an odd mode or opacity falls back to the default.
+  if (!r || typeof r !== 'object' || typeof r.url !== 'string' || !TEXTURE_URL.test(r.url) || r.url.length > 1000) return undefined;
   const texture: BoardTexture = { url: r.url };
   if (r.mode === 'tile') texture.mode = 'tile';
   if (typeof r.opacity === 'number' && r.opacity >= 0 && r.opacity < 1) texture.opacity = r.opacity;
   return texture;
 }
 
-function parseBoard(raw: unknown): BoardDef | null {
+/**
+ * What's wrong with a catalog board, or null if it's usable (its textures aside: a bad
+ * texture only loses the texture). The admin portal shows these before saving.
+ */
+export function boardProblem(raw: unknown): string | null {
   const r = raw as Partial<BoardDef> | null;
-  if (!r || typeof r !== 'object') return null;
-  if (typeof r.id !== 'string' || !/^[a-z0-9_-]{1,40}$/.test(r.id)) return null;
-  if (typeof r.name !== 'string' || !r.name.trim() || r.name.length > 40) return null;
-  if (typeof r.price !== 'number' || !Number.isInteger(r.price) || r.price < 0 || r.price > 1_000_000) return null;
+  if (!r || typeof r !== 'object') return 'not a board';
+  if (typeof r.id !== 'string' || !/^[a-z0-9_-]{1,40}$/.test(r.id)) return 'id must be 1–40 lowercase letters, digits, - or _';
+  if (typeof r.name !== 'string' || !r.name.trim() || r.name.length > 40) return 'name must be 1–40 characters';
+  if (typeof r.price !== 'number' || !Number.isInteger(r.price) || r.price < 0 || r.price > 1_000_000) return 'price must be a whole number of coins, 0–1,000,000';
   const c = r.colors as Partial<BoardColors> | undefined;
-  if (!c || typeof c !== 'object' || !COLOR_KEYS.every((k) => typeof c[k] === 'string' && COLOR.test(c[k]!))) return null;
-  const board: BoardDef = { id: r.id, name: r.name.trim(), price: r.price, colors: Object.fromEntries(COLOR_KEYS.map((k) => [k, c[k]!])) as unknown as BoardColors };
+  if (!c || typeof c !== 'object') return 'colours are missing';
+  const bad = COLOR_KEYS.find((k) => typeof c[k] !== 'string' || !COLOR.test(c[k]!));
+  if (bad) return `colour ${bad} must be a hex colour like #9A6532`;
+  return null;
+}
+
+function parseBoard(raw: unknown): BoardDef | null {
+  if (boardProblem(raw)) return null;
+  const r = raw as BoardDef;
+  const c = r.colors;
+  const board: BoardDef = { id: r.id, name: r.name.trim(), price: r.price, colors: Object.fromEntries(COLOR_KEYS.map((k) => [k, c[k]])) as unknown as BoardColors };
   const texture = parseTexture(r.texture);
   if (texture) board.texture = texture;
   const pitTexture = parseTexture(r.pitTexture);
@@ -222,6 +248,37 @@ function parseBoard(raw: unknown): BoardDef | null {
   if (r.pro === true) board.pro = true;
   if (r.onSale === false) board.onSale = false;
   return board;
+}
+
+/**
+ * Checks a whole catalog strictly, as the admin portal saves it: every board must be usable,
+ * textures included, ids unique, and Classic present. Returns the problems (empty when it can
+ * be saved) and the catalog as the app will read it.
+ */
+export function checkBoards(list: unknown): { problems: string[]; boards: BoardDef[] } {
+  if (!Array.isArray(list) || list.length === 0) return { problems: ['the catalog needs at least one board'], boards: [] };
+  if (list.length > 100) return { problems: ['at most 100 boards'], boards: [] };
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  list.forEach((raw, i) => {
+    const label = typeof (raw as BoardDef)?.id === 'string' && (raw as BoardDef).id ? `“${(raw as BoardDef).id}”` : `board ${i + 1}`;
+    const p = boardProblem(raw);
+    if (p) problems.push(`${label}: ${p}`);
+    const b = raw as BoardDef;
+    for (const key of ['texture', 'pitTexture'] as const) {
+      if (b && typeof b === 'object' && b[key] !== undefined && b[key] !== null) {
+        const tp = textureProblem(b[key]);
+        if (tp) problems.push(`${label}: ${key === 'texture' ? 'wood' : 'pit'} texture ${tp}`);
+      }
+    }
+    if (b && typeof b.id === 'string') {
+      if (seen.has(b.id)) problems.push(`${label}: the id is used twice`);
+      seen.add(b.id);
+    }
+    if (b?.id === DEFAULT_THEME && (b.price !== 0 || b.pro || b.onSale === false)) problems.push(`${label}: Classic is everyone’s free board (price 0, not Pro, on sale)`);
+  });
+  if (!seen.has(DEFAULT_THEME)) problems.push('the catalog must keep the “classic” board (everyone owns it)');
+  return { problems, boards: problems.length ? [] : parseBoards({ boards: list }) };
 }
 
 /**

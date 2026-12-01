@@ -1,0 +1,12 @@
+rules_version = '2';
+
+// Texture images are uploaded by the admin portal through Cloud Functions (Admin SDK), and
+// the app downloads them through their download-token links, which don't go through these
+// rules. Nothing else reads or writes Storage directly.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

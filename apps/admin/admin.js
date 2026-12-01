@@ -1,0 +1,504 @@
+// Bao admin portal: edits the app's remote settings (the shop's boards). Every read and write
+// goes through the admin Cloud Functions, which let only the project's Owners through; this
+// page holds no privileges of its own.
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js';
+import {
+  connectAuthEmulator,
+  getAuth,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+} from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js';
+import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js';
+
+const REGION = 'europe-west1';
+const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
+
+const COLORS = [
+  ['wood', 'Wood'],
+  ['woodEdge', 'Wood edge'],
+  ['pit', 'Pit'],
+  ['pitRim', 'Pit rim'],
+  ['seed', 'Seed'],
+  ['seedShade', 'Seed shade'],
+];
+// Uploads are scaled down to this (longest side) and saved as WebP: textures are drawn small.
+const TEXTURE_MAX = { texture: 1600, pitTexture: 512 };
+const SAMPLE = [2, 4, 1, 3, 2, 5];
+
+// ——— Firebase ———
+
+async function firebaseConfig() {
+  try {
+    const res = await fetch('/__/firebase/init.json');
+    if (res.ok) return await res.json();
+  } catch {}
+  // The local Hosting emulator may not serve it; the emulators accept any key.
+  return { projectId: 'demo-bao', apiKey: 'demo-key', authDomain: location.host };
+}
+
+const config = await firebaseConfig();
+if (LOCAL) config.apiKey ||= 'demo-key';
+const app = initializeApp(config);
+const auth = getAuth(app);
+const functions = getFunctions(app, REGION);
+if (LOCAL) {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectFunctionsEmulator(functions, '127.0.0.1', 5001);
+}
+const call = (name) => async (data) => (await httpsCallable(functions, name, { timeout: 120_000 })(data)).data;
+const api = {
+  status: call('adminStatus'),
+  getShop: call('adminGetShop'),
+  saveShop: call('adminSaveShop'),
+  owners: call('adminBoardOwners'),
+  upload: call('adminUploadTexture'),
+};
+
+// ——— Small DOM helpers ———
+
+const $ = (id) => document.getElementById(id);
+function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if (k in el && k !== 'list') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) el.append(c instanceof Node ? c : String(c));
+  return el;
+}
+
+let toastTimer;
+function toast(text, kind = '') {
+  const t = $('toast');
+  t.textContent = text;
+  t.className = `toast ${kind}`;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), 4000);
+}
+const errorText = (e) => e?.message?.replace(/^.*?: /, '') || String(e);
+
+// ——— State ———
+
+const state = {
+  email: null,
+  section: 'boards',
+  boards: [],
+  saved: [], // as last loaded or saved, to tell what changed
+  savedIds: new Set(),
+  baseUpdatedAt: null,
+  updatedBy: null,
+  fromDefaults: false,
+  problems: [],
+  busy: false,
+};
+const clone = (x) => JSON.parse(JSON.stringify(x));
+const dirty = () => JSON.stringify(state.boards) !== JSON.stringify(state.saved);
+window.addEventListener('beforeunload', (e) => {
+  if (dirty()) e.preventDefault();
+});
+
+// ——— Sign-in ———
+
+function showSignIn(message, isError = false) {
+  $('sections').hidden = true;
+  $('who').replaceChildren();
+  $('main').replaceChildren(
+    h(
+      'div',
+      { className: 'signin' },
+      h('h1', {}, 'Bao admin'),
+      h('p', { className: 'muted' }, 'Remote settings for the Bao app. Only the project’s Owners can sign in.'),
+      message ? h('p', { className: isError ? 'error' : 'muted' }, message) : null,
+      h('button', { className: 'btn primary', onClick: () => signInWithPopup(auth, new GoogleAuthProvider()).catch((e) => showSignIn(errorText(e), true)) }, 'Sign in with Google'),
+    ),
+  );
+}
+
+onAuthStateChanged(auth, async (user) => {
+  if (!user) return showSignIn();
+  $('main').replaceChildren(h('p', { className: 'muted center' }, 'Checking access…'));
+  try {
+    const s = await api.status();
+    state.email = s.email;
+    $('who').replaceChildren(h('span', {}, `${s.email} · ${s.project}`), h('button', { className: 'btn small', onClick: () => signOut(auth) }, 'Sign out'));
+    $('sections').hidden = false;
+    await loadBoards();
+    render();
+  } catch (e) {
+    await signOut(auth);
+    showSignIn(errorText(e), true);
+  }
+});
+
+for (const b of document.querySelectorAll('#sections button')) {
+  b.addEventListener('click', () => {
+    state.section = b.dataset.section;
+    for (const o of document.querySelectorAll('#sections button')) o.classList.toggle('on', o === b);
+    render();
+  });
+}
+
+// ——— Boards ———
+
+async function loadBoards() {
+  const shop = await api.getShop();
+  state.boards = clone(shop.boards);
+  state.saved = clone(shop.boards);
+  state.savedIds = new Set(shop.boards.map((b) => b.id));
+  state.baseUpdatedAt = shop.updatedAt;
+  state.updatedBy = shop.updatedBy;
+  state.fromDefaults = !shop.saved;
+  state.problems = [];
+}
+
+function render() {
+  if (state.section === 'coins') return renderCoins();
+  renderBoards();
+}
+
+function renderBoards() {
+  const when = state.baseUpdatedAt ? new Date(state.baseUpdatedAt).toLocaleString() : null;
+  const stateText = dirty()
+    ? 'Unsaved changes'
+    : state.fromDefaults
+      ? 'Not saved yet: the app is using its built-in boards'
+      : `Saved ${when}${state.updatedBy ? ` by ${state.updatedBy}` : ''}`;
+  const bar = h(
+    'div',
+    { className: 'bar' },
+    h('h1', {}, 'Boards'),
+    h('span', { className: `state${dirty() ? ' dirty' : ''}`, id: 'saveState' }, stateText),
+    h('span', { className: 'spacer' }),
+    h('button', { className: 'btn', onClick: addBoard, disabled: state.busy }, '+ Add board'),
+    h('button', { className: 'btn', id: 'discard', onClick: discard, disabled: state.busy || !dirty() }, 'Discard changes'),
+    h('button', { className: 'btn primary', id: 'save', onClick: save, disabled: state.busy || (!dirty() && !state.fromDefaults) }, state.busy ? 'Saving…' : 'Save'),
+  );
+  const problems = state.problems.length
+    ? h('div', { className: 'problems' }, h('strong', {}, 'Fix these before saving:'), h('ul', {}, state.problems.map((p) => h('li', {}, p))))
+    : null;
+  const intro = h(
+    'p',
+    { className: 'muted' },
+    'Boards show in the app’s shop in this order. Players see changes the next time they open the shop. ',
+    'To stop selling a board, turn off “On sale”: owners keep it. Deleting a board turns it back into Classic for everyone who owns it.',
+  );
+  $('main').replaceChildren(bar, problems ?? '', intro, ...state.boards.map((b, i) => boardCard(b, i)));
+}
+
+/** Refreshes the save bar without re-rendering the cards (keeps focus while typing). */
+function refreshBar() {
+  const s = $('saveState');
+  if (!s) return;
+  s.textContent = dirty() ? 'Unsaved changes' : 'No changes';
+  s.className = `state${dirty() ? ' dirty' : ''}`;
+  $('save').disabled = state.busy || (!dirty() && !state.fromDefaults);
+  $('discard').disabled = state.busy || !dirty();
+}
+
+function boardCard(board, index) {
+  const isNew = !!board._new;
+  const preview = h('div', { className: 'preview' });
+  const drawPreview = () => preview.replaceChildren(previewOf(board), h('div', { className: 'caption' }, 'Preview'));
+  drawPreview();
+  const changed = () => {
+    drawPreview();
+    refreshBar();
+  };
+
+  const field = (label, input) => h('label', { className: 'field' }, label, input);
+  const classic = board.id === 'classic';
+  const tags = [
+    classic ? h('span', { className: 'tag green' }, 'Everyone owns it') : null,
+    board.pro ? h('span', { className: 'tag gold' }, 'Bao Pro') : null,
+    board.onSale === false ? h('span', { className: 'tag' }, 'Off sale') : null,
+    isNew ? h('span', { className: 'tag gold' }, 'New') : null,
+  ];
+
+  const idInput = h('input', {
+    type: 'text',
+    value: board.id,
+    disabled: !isNew,
+    title: isNew ? 'Lowercase letters, digits, - or _. Can’t be changed once saved.' : 'Ids can’t change once saved (players’ wallets refer to them).',
+    onInput: (e) => {
+      board.id = e.target.value.trim();
+      refreshBar();
+    },
+  });
+  const nameInput = h('input', {
+    type: 'text',
+    value: board.name,
+    maxLength: 40,
+    onInput: (e) => {
+      board.name = e.target.value;
+      card.querySelector('h2').textContent = board.name || '(no name)';
+      changed();
+    },
+  });
+  const priceInput = h('input', {
+    type: 'number',
+    min: 0,
+    step: 1,
+    value: board.price,
+    disabled: classic || board.pro,
+    onInput: (e) => {
+      board.price = e.target.value === '' ? 0 : Number(e.target.value);
+      refreshBar();
+    },
+  });
+  const check = (label, value, set, disabled) =>
+    h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: value, disabled, onChange: (e) => (set(e.target.checked), render()) }), label);
+
+  const colors = h(
+    'div',
+    { className: 'colors' },
+    COLORS.map(([key, label]) => {
+      const hex = h('input', { type: 'text', value: board.colors[key], maxLength: 9, spellcheck: false, 'aria-label': `${label} hex` });
+      const pick = h('input', { type: 'color', value: board.colors[key].slice(0, 7), 'aria-label': label });
+      pick.addEventListener('input', () => {
+        board.colors[key] = pick.value.toUpperCase();
+        hex.value = board.colors[key];
+        changed();
+      });
+      hex.addEventListener('input', () => {
+        board.colors[key] = hex.value.trim();
+        if (/^#[0-9a-fA-F]{6}$/.test(board.colors[key])) pick.value = board.colors[key];
+        changed();
+      });
+      return h('div', { className: 'color' }, pick, h('div', {}, h('div', {}, label), hex));
+    }),
+  );
+
+  const card = h(
+    'section',
+    { className: `board${board.onSale === false ? ' off' : ''}` },
+    preview,
+    h(
+      'div',
+      {},
+      h(
+        'div',
+        { className: 'head' },
+        h('h2', {}, board.name || '(no name)'),
+        ...tags,
+        h('button', { className: 'btn icon', title: 'Move up', disabled: index === 0, onClick: () => move(index, -1) }, '↑'),
+        h('button', { className: 'btn icon', title: 'Move down', disabled: index === state.boards.length - 1, onClick: () => move(index, 1) }, '↓'),
+        classic ? null : h('button', { className: 'btn icon danger', title: 'Delete', onClick: () => remove(index) }, 'Delete'),
+      ),
+      h(
+        'div',
+        { className: 'fields' },
+        field('Name', nameInput),
+        field('Id', idInput),
+        field(board.pro ? 'Price (comes with Pro)' : 'Price (coins)', priceInput),
+        classic ? null : check('Bao Pro board', !!board.pro, (v) => (v ? (board.pro = true, (board.price = 0)) : delete board.pro)),
+        classic ? null : check('On sale', board.onSale !== false, (v) => (v ? delete board.onSale : (board.onSale = false))),
+      ),
+      colors,
+      h('div', { className: 'textures' }, textureEditor(board, 'texture', 'Wood texture', changed), textureEditor(board, 'pitTexture', 'Pit texture', changed)),
+    ),
+  );
+  return card;
+}
+
+function textureEditor(board, key, title, changed) {
+  const t = board[key];
+  const box = h('div', { className: 'texture' }, h('div', { className: 'title' }, title));
+  const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true });
+  file.addEventListener('change', async () => {
+    const f = file.files?.[0];
+    if (!f) return;
+    upload.disabled = true;
+    upload.textContent = 'Uploading…';
+    try {
+      const data = await shrink(f, TEXTURE_MAX[key]);
+      const { url, bytes } = await api.upload({ data });
+      board[key] = { ...(board[key] ?? {}), url };
+      toast(`Uploaded (${Math.round(bytes / 1024)} KB)`, 'ok');
+      render();
+    } catch (e) {
+      toast(errorText(e), 'bad');
+      upload.disabled = false;
+      upload.textContent = t ? 'Replace' : 'Upload image';
+    }
+  });
+  const upload = h('button', { className: 'btn small', onClick: () => file.click() }, t ? 'Replace' : 'Upload image');
+  if (!t) {
+    box.append(
+      h('div', { className: 'row' }, upload, file),
+      h('div', { className: 'hint' }, key === 'texture' ? 'Over the board’s wood. About 1024×512, or a small seamless tile.' : 'On each pit’s floor. About 256×256; fine grain reads best.'),
+    );
+    return box;
+  }
+  const mode = h('select', {}, h('option', { value: 'cover' }, 'Stretch to fit'), h('option', { value: 'tile' }, 'Tile'));
+  mode.value = t.mode ?? 'cover';
+  mode.addEventListener('change', () => {
+    if (mode.value === 'tile') t.mode = 'tile';
+    else delete t.mode;
+    changed();
+  });
+  const opacity = h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: t.opacity ?? 1, title: 'How strongly it shows over the colour' });
+  opacity.addEventListener('input', () => {
+    const v = Number(opacity.value);
+    if (v >= 1) delete t.opacity;
+    else t.opacity = v;
+    changed();
+  });
+  box.append(
+    h('div', { className: 'row' }, h('div', { className: 'thumb', style: { backgroundImage: `url("${t.url}")` } }), upload, file, h('button', { className: 'btn small danger', onClick: () => (delete board[key], render()) }, 'Remove')),
+    h('div', { className: 'row' }, mode, h('span', { className: 'hint' }, 'Strength'), opacity),
+  );
+  return box;
+}
+
+/** The board as the app draws it: wood (colour, texture, light), pits (floor, texture, seeds). */
+function previewOf(b) {
+  const c = b.colors;
+  const textureLayer = (t) =>
+    t
+      ? h('div', {
+          className: 'layer',
+          style: {
+            backgroundImage: `url("${t.url}")`,
+            backgroundSize: t.mode === 'tile' ? 'auto' : 'cover',
+            backgroundRepeat: t.mode === 'tile' ? 'repeat' : 'no-repeat',
+            backgroundPosition: 'center',
+            opacity: t.opacity ?? 1,
+          },
+        })
+      : null;
+  const wood = h(
+    'div',
+    { className: 'wood', style: { borderColor: c.woodEdge, background: c.wood } },
+    h('div', { className: 'layer', style: { background: `linear-gradient(${c.wood}, ${c.wood})` } }),
+    textureLayer(b.texture),
+    h('div', { className: 'layer', style: { background: 'linear-gradient(rgba(255,255,255,.12), rgba(0,0,0,0) 50%, rgba(0,0,0,.22))' } }),
+    SAMPLE.map((n) =>
+      h(
+        'div',
+        { className: 'pit', style: { borderColor: c.pitRim, background: c.pit } },
+        h('div', { className: 'layer', style: { background: 'rgba(0,0,0,.4)' } }),
+        h(
+          'div',
+          { className: 'floor', style: { background: c.pit } },
+          textureLayer(b.pitTexture),
+          b.pitTexture ? h('div', { className: 'layer', style: { background: 'linear-gradient(rgba(0,0,0,.45), rgba(0,0,0,0) 55%, rgba(255,255,255,.08))' } }) : null,
+        ),
+        h(
+          'div',
+          { className: 'seeds' },
+          Array.from({ length: n }, () => h('div', { className: 'seed', style: { background: c.seed, boxShadow: `inset -1px -2px 0 ${c.seedShade}` } })),
+        ),
+      ),
+    ),
+  );
+  return wood;
+}
+
+/** Scales an image down to `max` px on its longest side and encodes it as WebP (base64). */
+async function shrink(file, max) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', 0.86));
+  const out = blob && blob.type === 'image/webp' ? blob : await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.86));
+  const buf = new Uint8Array(await out.arrayBuffer());
+  let s = '';
+  for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+function addBoard() {
+  let n = state.boards.length;
+  let id;
+  do id = `board-${++n}`;
+  while (state.boards.some((b) => b.id === id));
+  state.boards.push({ id, name: 'New board', price: 500, onSale: false, colors: clone(state.boards[0]?.colors ?? {}), _new: true });
+  render();
+  window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+  toast('Added as “off sale”: turn on “On sale” when it’s ready.');
+}
+
+function move(index, by) {
+  const [b] = state.boards.splice(index, 1);
+  state.boards.splice(index + by, 0, b);
+  render();
+}
+
+async function remove(index) {
+  const b = state.boards[index];
+  let owners = 0;
+  if (state.savedIds.has(b.id) && !b._new) {
+    try {
+      owners = (await api.owners({ id: b.id })).owners;
+    } catch (e) {
+      return toast(errorText(e), 'bad');
+    }
+  }
+  const warn = owners
+    ? `${owners} player${owners === 1 ? ' owns' : 's own'} “${b.name}”. Deleting it turns their board back into Classic.\n\nTo stop selling it instead, cancel and turn off “On sale”.\n\nDelete anyway?`
+    : `Delete “${b.name}”?`;
+  if (!confirm(warn)) return;
+  state.boards.splice(index, 1);
+  render();
+}
+
+function discard() {
+  if (!confirm('Discard all unsaved changes?')) return;
+  state.boards = clone(state.saved);
+  state.problems = [];
+  render();
+}
+
+async function save() {
+  state.busy = true;
+  state.problems = [];
+  render();
+  const boards = state.boards.map(({ _new, ...b }) => b);
+  try {
+    const { updatedAt, count } = await api.saveShop({ boards, baseUpdatedAt: state.baseUpdatedAt });
+    state.baseUpdatedAt = updatedAt;
+    state.updatedBy = state.email;
+    state.fromDefaults = false;
+    state.boards = clone(boards);
+    state.saved = clone(boards);
+    state.savedIds = new Set(boards.map((b) => b.id));
+    toast(`Saved ${count} boards. Players get them next time they open the shop.`, 'ok');
+  } catch (e) {
+    const problems = e?.details?.problems;
+    if (problems) state.problems = problems;
+    else toast(errorText(e), 'bad');
+  } finally {
+    state.busy = false;
+    render();
+  }
+}
+
+// ——— Coin bags (managed in the stores) ———
+
+function renderCoins() {
+  $('main').replaceChildren(
+    h('div', { className: 'bar' }, h('h1', {}, 'Coin bags')),
+    h(
+      'div',
+      { className: 'info' },
+      h('p', {}, 'Coin bags are real-money products, so they live in the stores rather than here:'),
+      h(
+        'ol',
+        {},
+        h('li', {}, 'Create an in-app product in Google Play Console (and App Store Connect) with an id like ', h('code', {}, 'coins_2500'), '. The number is how many coins it gives.'),
+        h('li', {}, 'In RevenueCat, add the product to the ', h('code', {}, 'coins'), ' offering.'),
+        h('li', {}, 'To stop selling a bag, remove it from the offering. Prices are set in the stores.'),
+      ),
+      h('p', { className: 'muted' }, 'The app lists the offering’s bags smallest first; no app update is needed.'),
+    ),
+  );
+}
