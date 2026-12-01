@@ -76,3 +76,13 @@ firebase-debug.log
 
 # Emulator data for the shopcare.store test server
 .emulator-data/
+
+# Native build outputs (Gradle, CMake, Xcode) and built app packages
+.gradle/
+.cxx/
+.kotlin/
+local.properties
+DerivedData/
+*.apk
+*.aab
+*.ipa
