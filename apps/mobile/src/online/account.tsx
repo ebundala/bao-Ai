@@ -1,7 +1,7 @@
-import { isProActive, Profile, ThemeId, THEMES, Wallet } from '@bao/engine';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { BoardColors, BoardDef, DEFAULT_BOARDS, DEFAULT_THEME, findBoard, isProActive, parseBoards, Profile, ThemeId, Wallet } from '@bao/engine';
 import { createContext, ReactNode, useContext, useEffect, useState } from 'react';
-import { BOARD_COLORS, BoardColors } from '@/game/themes';
-import { watchProfile, watchWallet } from './api';
+import { watchBoards, watchProfile, watchWallet } from './api';
 import { identify } from '@/monitoring/analytics';
 import { setCrashUser } from '@/monitoring/sentry';
 import { onIdTokenChanged } from 'firebase/auth';
@@ -27,9 +27,23 @@ interface Account {
   auth: AuthInfo | null;
   /** Call after connecting Play Games from the profile. */
   setPlayGames: (on: boolean) => void;
+  /** The shop's boards (from the shop config, so boards change without an app update). */
+  boards: BoardDef[];
 }
 
-const AccountContext = createContext<Account>({ uid: null, profile: null, wallet: null, walletLoaded: false, online: false, auth: null, setPlayGames: () => {} });
+const AccountContext = createContext<Account>({
+  uid: null,
+  profile: null,
+  wallet: null,
+  walletLoaded: false,
+  online: false,
+  auth: null,
+  setPlayGames: () => {},
+  boards: DEFAULT_BOARDS,
+});
+
+/** The last catalog seen, so boards added since the app shipped still draw while offline. */
+const BOARDS_KEY = 'bao.boards';
 
 /** Signs in anonymously in the background and keeps the player's profile and wallet live. */
 export function AccountProvider({ children }: { children: ReactNode }) {
@@ -40,6 +54,23 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [walletLoaded, setWalletLoaded] = useState(false);
   const [auth, setAuth] = useState<AuthInfo | null>(null);
   const [playGames, setPlayGames] = useState(false);
+  const [boards, setBoards] = useState<BoardDef[]>(DEFAULT_BOARDS);
+
+  useEffect(() => {
+    let live = false;
+    AsyncStorage.getItem(BOARDS_KEY).then(
+      (saved) => {
+        if (saved && !live) setBoards(parseBoards(JSON.parse(saved)));
+      },
+      () => {},
+    );
+    if (!online) return;
+    return watchBoards((b) => {
+      live = true;
+      setBoards(b);
+      AsyncStorage.setItem(BOARDS_KEY, JSON.stringify({ boards: b })).catch(() => {});
+    });
+  }, [online]);
 
   // Follow the signed-in user: the first (anonymous) sign-in, linking Google (a fresh token),
   // switching to an existing Google account (a new uid) and signing out (a new guest).
@@ -102,15 +133,21 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         online,
         auth: auth && { ...auth, playGames },
         setPlayGames,
+        boards,
       }}>{children}</AccountContext.Provider>;
 }
 
 export const useAccount = () => useContext(AccountContext);
 
-/** The board in use. The Pro board shows as Classic once Pro has lapsed. */
-export const equippedTheme = (w: Wallet | null): ThemeId => {
-  if (!w) return 'classic';
-  return w.owned.includes(w.equipped) || (THEMES[w.equipped]?.pro && isProActive(w, Date.now())) ? w.equipped : 'classic';
+/**
+ * The board in use. Shows as Classic once Pro has lapsed (the Pro board), or when the board
+ * has been removed from the catalog.
+ */
+export const equippedTheme = (w: Wallet | null, boards: BoardDef[]): ThemeId => {
+  if (!w) return DEFAULT_THEME;
+  const board = findBoard(boards, w.equipped);
+  if (!board) return DEFAULT_THEME;
+  return w.owned.includes(board.id) || (board.pro && isProActive(w, Date.now())) ? board.id : DEFAULT_THEME;
 };
 
 /** Lets the shop preview a board the player doesn't own yet. */
@@ -118,6 +155,7 @@ export const BoardColorsOverride = createContext<BoardColors | null>(null);
 
 /** Colors of the board the player has equipped (or the one being previewed). */
 export function useBoardColors(): BoardColors {
-  const { wallet } = useAccount();
-  return useContext(BoardColorsOverride) ?? BOARD_COLORS[equippedTheme(wallet)];
+  const { wallet, boards } = useAccount();
+  const override = useContext(BoardColorsOverride);
+  return override ?? (findBoard(boards, equippedTheme(wallet, boards)) ?? DEFAULT_BOARDS[0]!).colors;
 }

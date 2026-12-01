@@ -1,4 +1,4 @@
-import type { ChatMessage, Friend, Invite, League, Move, OnlineGame, Profile, QuickChat, ThemeId, Ticket, VariantId, Wallet } from '@bao/engine';
+import { type BoardDef, type ChatMessage, type Friend, type Invite, type League, type Move, type OnlineGame, parseBoards, type Profile, type QuickChat, SHOP_CONFIG, type ThemeId, type Ticket, type VariantId, type Wallet } from '@bao/engine';
 import { collection, doc, getDocs, limit, limitToLast, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { t } from '@/i18n';
@@ -44,6 +44,15 @@ export function watchProfile(uid: string, cb: (p: Profile | null) => void) {
 
 export function watchWallet(uid: string, cb: (w: Wallet | null) => void) {
   return onSnapshot(doc(firebase().db, 'wallets', uid), (s) => cb((s.data() as Wallet) ?? null), () => cb(null));
+}
+
+/** The shop's board catalog, live (the built-in boards until the config document exists). */
+export function watchBoards(cb: (boards: BoardDef[]) => void) {
+  return onSnapshot(
+    doc(firebase().db, SHOP_CONFIG.collection, SHOP_CONFIG.doc),
+    (s) => cb(parseBoards(s.exists() ? s.data() : null)),
+    () => {},
+  );
 }
 
 export function watchFriends(uid: string, cb: (f: Friend[]) => void) {

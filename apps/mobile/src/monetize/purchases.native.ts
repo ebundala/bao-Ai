@@ -1,4 +1,4 @@
-import { COIN_PACKS, COINS_OFFERING, PRO_ENTITLEMENT } from '@bao/engine';
+import { coinsForProduct, COINS_OFFERING, PRO_ENTITLEMENT } from '@bao/engine';
 import { Platform } from 'react-native';
 import Purchases, { CustomerInfo, LOG_LEVEL, PurchasesPackage } from 'react-native-purchases';
 import RevenueCatUI, { PAYWALL_RESULT } from 'react-native-purchases-ui';
@@ -53,11 +53,13 @@ export async function loadStore(): Promise<StoreState> {
   coinPackages.clear();
   const items: StoreItem[] = [];
   for (const pkg of offerings.all[COINS_OFFERING]?.availablePackages ?? []) {
-    const coins = COIN_PACKS[pkg.product.identifier];
+    const coins = coinsForProduct(pkg.product.identifier);
     if (!coins) continue;
     coinPackages.set(pkg.product.identifier, pkg);
     items.push({ id: pkg.product.identifier, kind: 'coins', title: t('shop.coinPack', { n: coins }), price: pkg.product.priceString, coins });
   }
+  // Smallest bag first, whatever order the offering lists them in.
+  items.sort((a, b) => a.coins - b.coins);
   return { isPro: hasPro(info), items };
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GameError, newGame, resign } from '../../src/logic';
-import { leaguePool, MIN_STAKE, PRO_LIFETIME, rakeOf, STARTER_COINS, winnings } from '@bao/engine';
+import { BoardDef, coinsForProduct, DEFAULT_BOARDS, leaguePool, MIN_STAKE, parseBoards, PRO_LIFETIME, rakeOf, STARTER_COINS, winnings } from '@bao/engine';
 import {
   applyCoins,
   buyTheme,
@@ -135,6 +135,60 @@ describe('wallet', () => {
   });
 });
 
+describe('shop catalog', () => {
+  const colors = DEFAULT_BOARDS[1]!.colors;
+  const catalog: BoardDef[] = [
+    ...DEFAULT_BOARDS.map((b) => (b.id === 'ebony' ? { ...b, onSale: false } : b)),
+    { id: 'kilimanjaro', name: 'Kilimanjaro', price: 750, colors },
+  ];
+
+  it('sells boards added to the catalog, at the catalog price', () => {
+    const w = buyTheme({ ...defaultWallet(), coins: 800 }, 'kilimanjaro', catalog);
+    expect(w.coins).toBe(50);
+    expect(w.equipped).toBe('kilimanjaro');
+    expect(code(() => buyTheme({ ...defaultWallet(), coins: 800 }, 'kilimanjaro'))).toBe('invalid-argument');
+    const repriced = catalog.map((b) => (b.id === 'savanna' ? { ...b, price: 100 } : b));
+    expect(buyTheme({ ...defaultWallet(), coins: 100 }, 'savanna', repriced).coins).toBe(0);
+  });
+
+  it('stops selling a board taken off sale, but owners keep using it', () => {
+    expect(code(() => buyTheme({ ...defaultWallet(), coins: 5000 }, 'ebony', catalog))).toBe('failed-precondition');
+    const owner = { ...defaultWallet(), owned: ['classic', 'ebony'] };
+    expect(equipTheme(owner, 'ebony', T0, catalog).equipped).toBe('ebony');
+  });
+
+  it('won’t equip a board removed from the catalog (it has no colours any more)', () => {
+    const owner = { ...defaultWallet(), owned: ['classic', 'ocean'] };
+    const without = catalog.filter((b) => b.id !== 'ocean');
+    expect(code(() => equipTheme(owner, 'ocean', T0, without))).toBe('invalid-argument');
+    expect(equipTheme(owner, 'classic', T0, without).equipped).toBe('classic');
+  });
+
+  it('reads the config document, skipping bad boards and keeping Classic free', () => {
+    const boards = parseBoards({
+      boards: [
+        { id: 'classic', name: 'Classic', price: 99, colors },
+        { id: 'kilimanjaro', name: 'Kilimanjaro', price: 750, colors, onSale: false },
+        { id: 'kilimanjaro', name: 'Again', price: 1, colors },
+        { id: 'Bad Id', name: 'x', price: 1, colors },
+        { id: 'noprice', name: 'x', colors },
+        { id: 'badcolor', name: 'x', price: 1, colors: { ...colors, wood: 'brown' } },
+        { id: 'neg', name: 'x', price: -5, colors },
+      ],
+    });
+    expect(boards.map((b) => b.id)).toEqual(['classic', 'kilimanjaro']);
+    expect(boards[0]!.price).toBe(0);
+    expect(boards[1]!.onSale).toBe(false);
+  });
+
+  it('falls back to the built-in boards without a usable document, and always has Classic', () => {
+    expect(parseBoards(null)).toEqual(DEFAULT_BOARDS);
+    expect(parseBoards({ boards: 'nope' })).toEqual(DEFAULT_BOARDS);
+    expect(parseBoards({ boards: [{ id: 'x' }] })).toEqual(DEFAULT_BOARDS);
+    expect(parseBoards({ boards: [{ id: 'kilimanjaro', name: 'K', price: 1, colors }] }).map((b) => b.id)).toEqual(['classic', 'kilimanjaro']);
+  });
+});
+
 describe('ad rewards', () => {
   it('pays 20 coins up to 3 times per UTC day', () => {
     let w = { ...defaultWallet(), coins: 100 };
@@ -163,6 +217,14 @@ describe('store events', () => {
     expect(coinsForEvent(ev('NON_RENEWING_PURCHASE', 'coins_500'))).toBe(500);
     expect(coinsForEvent(ev('INITIAL_PURCHASE', 'coins_1500'))).toBe(1500);
     expect(coinsForEvent(ev('CANCELLATION', 'coins_500'))).toBe(-500);
+  });
+  it('reads any coin bag’s size from its product id, so new bags need no update', () => {
+    expect(coinsForProduct('coins_2500')).toBe(2500);
+    expect(coinsForEvent(ev('NON_RENEWING_PURCHASE', 'coins_10000'))).toBe(10000);
+    expect(coinsForProduct('coins_')).toBe(0);
+    expect(coinsForProduct('coins_12x')).toBe(0);
+    expect(coinsForProduct('bao_pro_monthly')).toBe(0);
+    expect(coinsForProduct(undefined)).toBe(0);
   });
   it('ignores other products and event types', () => {
     expect(coinsForEvent(ev('NON_RENEWING_PURCHASE', 'remove_ads'))).toBe(0);

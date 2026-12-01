@@ -112,28 +112,96 @@ export interface Friend {
   since: number;
 }
 
-export type ThemeId = 'classic' | 'savanna' | 'ebony' | 'ocean' | 'gold' | 'baobab';
-export interface ThemeInfo {
+/** A board's id in the shop catalog (`classic` is the free default everyone has). */
+export type ThemeId = string;
+export const DEFAULT_THEME = 'classic';
+
+/** How a board is drawn. Every board is a colour scheme, so new ones need no app update. */
+export interface BoardColors {
+  wood: string;
+  woodEdge: string;
+  pit: string;
+  pitRim: string;
+  seed: string;
+  seedShade: string;
+}
+
+/** A board in the shop catalog. */
+export interface BoardDef {
+  id: ThemeId;
   name: string;
   /** Coins to buy it (0: free, or not sold for coins when `pro`). */
   price: number;
   /** Only with Bao Pro: can't be bought with coins, usable while Pro is active. */
-  pro?: true;
+  pro?: boolean;
+  /**
+   * False takes it off sale: nobody new can buy it, but players who own it keep using it.
+   * (Deleting a board from the catalog instead turns it back into Classic for its owners.)
+   */
+  onSale?: boolean;
+  colors: BoardColors;
 }
+
 /**
- * Board themes. Coin boards are a lasting coin sink for everyone, Pro players included (Pro
- * doesn't unlock them); Pro gets its own board instead. Colors live in the app; prices here so
- * the server can check them.
+ * The shop's boards live in Firestore at SHOP_CONFIG (field `boards`: BoardDef[], in shop
+ * order), so boards can be added, repriced or taken off sale without an app update. The app
+ * and the server both read it; these are the boards until that document exists, and what a
+ * bad document falls back to.
+ *
+ * Coin boards are a lasting coin sink for everyone, Pro players included (Pro doesn't unlock
+ * them); Pro gets its own board instead.
  */
-export const THEMES: Record<ThemeId, ThemeInfo> = {
-  classic: { name: 'Classic', price: 0 },
-  savanna: { name: 'Savanna', price: 300 },
-  ebony: { name: 'Ebony', price: 500 },
-  ocean: { name: 'Zanzibar Sea', price: 500 },
-  gold: { name: 'Sultan’s Gold', price: 1000 },
-  baobab: { name: 'Baobab Night', price: 0, pro: true },
-};
-export const isThemeId = (t: unknown): t is ThemeId => typeof t === 'string' && t in THEMES;
+export const SHOP_CONFIG = { collection: 'config', doc: 'shop' } as const;
+export const DEFAULT_BOARDS: BoardDef[] = [
+  { id: 'classic', name: 'Classic', price: 0, colors: { wood: '#9A6532', woodEdge: '#6E441E', pit: '#5A3517', pitRim: '#3F240E', seed: '#F3E6C4', seedShade: '#C9B48A' } },
+  { id: 'savanna', name: 'Savanna', price: 300, colors: { wood: '#C8A165', woodEdge: '#8C6A35', pit: '#7A5A2E', pitRim: '#5A4020', seed: '#FFF4D6', seedShade: '#D9C49A' } },
+  { id: 'ebony', name: 'Ebony', price: 500, colors: { wood: '#2B2420', woodEdge: '#15110E', pit: '#120E0B', pitRim: '#3A302A', seed: '#E8D9B0', seedShade: '#B9A77A' } },
+  { id: 'ocean', name: 'Zanzibar Sea', price: 500, colors: { wood: '#1F6F8B', woodEdge: '#144B5E', pit: '#0F3D4C', pitRim: '#0A2A35', seed: '#F7F1E3', seedShade: '#D8CDB5' } },
+  { id: 'gold', name: 'Sultan’s Gold', price: 1000, colors: { wood: '#7A1F1F', woodEdge: '#4E1010', pit: '#3B0C0C', pitRim: '#D4AF37', seed: '#F5D76E', seedShade: '#B8962E' } },
+  // Bao Pro's board: the app's night sky, with moonlit gold seeds.
+  { id: 'baobab', name: 'Baobab Night', price: 0, pro: true, colors: { wood: '#3A2362', woodEdge: '#22133D', pit: '#1A0F33', pitRim: '#FFC93C', seed: '#FFE08A', seedShade: '#C9962E' } },
+];
+
+const COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+const COLOR_KEYS: (keyof BoardColors)[] = ['wood', 'woodEdge', 'pit', 'pitRim', 'seed', 'seedShade'];
+
+function parseBoard(raw: unknown): BoardDef | null {
+  const r = raw as Partial<BoardDef> | null;
+  if (!r || typeof r !== 'object') return null;
+  if (typeof r.id !== 'string' || !/^[a-z0-9_-]{1,40}$/.test(r.id)) return null;
+  if (typeof r.name !== 'string' || !r.name.trim() || r.name.length > 40) return null;
+  if (typeof r.price !== 'number' || !Number.isInteger(r.price) || r.price < 0 || r.price > 1_000_000) return null;
+  const c = r.colors as Partial<BoardColors> | undefined;
+  if (!c || typeof c !== 'object' || !COLOR_KEYS.every((k) => typeof c[k] === 'string' && COLOR.test(c[k]!))) return null;
+  const board: BoardDef = { id: r.id, name: r.name.trim(), price: r.price, colors: Object.fromEntries(COLOR_KEYS.map((k) => [k, c[k]!])) as unknown as BoardColors };
+  if (r.pro === true) board.pro = true;
+  if (r.onSale === false) board.onSale = false;
+  return board;
+}
+
+/**
+ * The catalog from the shop config document. Bad entries (and repeats of an id) are left
+ * out rather than failing the whole shop; Classic is always there (and always free), since
+ * every player has it. With no usable boards at all, the built-in DEFAULT_BOARDS.
+ */
+export function parseBoards(data: unknown): BoardDef[] {
+  const list = (data as { boards?: unknown } | null)?.boards;
+  if (!Array.isArray(list)) return DEFAULT_BOARDS;
+  const seen = new Set<string>();
+  const boards: BoardDef[] = [];
+  for (const raw of list) {
+    const b = parseBoard(raw);
+    if (!b || seen.has(b.id)) continue;
+    seen.add(b.id);
+    boards.push(b.id === DEFAULT_THEME ? { ...b, price: 0, pro: undefined, onSale: undefined } : b);
+  }
+  if (boards.length === 0) return DEFAULT_BOARDS;
+  if (!seen.has(DEFAULT_THEME)) boards.unshift(DEFAULT_BOARDS[0]!);
+  return boards.map((b) => JSON.parse(JSON.stringify(b)) as BoardDef);
+}
+
+export const findBoard = (boards: BoardDef[], id: unknown): BoardDef | undefined =>
+  typeof id === 'string' ? boards.find((b) => b.id === id) : undefined;
 
 // ——— Coin economy ———
 // Coins come in through the daily streak, rewarded ads and coin packs, and leave through the
@@ -173,8 +241,15 @@ export const AD_REWARDS_PER_DAY = 3;
 /** A bigger ad reward, only for players who can't afford the lowest table. */
 export const REFILL_REWARD = 50;
 export const REFILLS_PER_DAY = 3;
-/** Coin packs sold through the app stores (RevenueCat product ids). */
-export const COIN_PACKS: Record<string, number> = { coins_500: 500, coins_1500: 1500 };
+/**
+ * Coins in a coin bag sold through the app stores, read from its product id: `coins_<n>`
+ * gives n coins. So a bag is added or removed in the store (and RevenueCat's coins offering)
+ * alone, with no app update. Anything else isn't a coin bag (0).
+ */
+export function coinsForProduct(productId: string | null | undefined): number {
+  const m = /^coins_(\d{1,7})$/.exec(productId ?? '');
+  return m ? Number(m[1]) : 0;
+}
 /** RevenueCat entitlement for Bao Pro: no ads, double daily bonus and the Pro board. */
 export const PRO_ENTITLEMENT = 'bao_pro';
 /** Bao Pro store products (RevenueCat product ids). */

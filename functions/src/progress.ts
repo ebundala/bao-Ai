@@ -1,7 +1,11 @@
 import {
   AD_REWARD,
   AD_REWARDS_PER_DAY,
-  COIN_PACKS,
+  BoardDef,
+  coinsForProduct,
+  DEFAULT_BOARDS,
+  DEFAULT_THEME,
+  findBoard,
   dailyReward,
   isProActive,
   MIN_STAKE,
@@ -9,13 +13,11 @@ import {
   PRO_LIFETIME,
   REFILL_REWARD,
   REFILLS_PER_DAY,
-  isThemeId,
   OnlineGame,
   Player,
   Profile,
   START_RATING,
   STARTER_COINS,
-  THEMES,
   VariantId,
   Wallet,
   winnings,
@@ -111,23 +113,30 @@ export function claimDaily(wallet: Wallet, now: number): Wallet {
   return { ...wallet, coins: wallet.coins + reward, lastDaily: now, streak };
 }
 
-export function buyTheme(wallet: Wallet, raw: unknown): Wallet {
-  if (!isThemeId(raw)) throw new GameError('invalid-argument', 'Unknown board');
-  if (wallet.owned.includes(raw)) throw new GameError('failed-precondition', 'You already own this board');
-  if (THEMES[raw].pro) throw new GameError('failed-precondition', 'This board comes with Bao Pro');
-  const price = THEMES[raw].price;
+/** Buys a board from the shop catalog (the live one from the shop config) for coins. */
+export function buyTheme(wallet: Wallet, raw: unknown, boards: BoardDef[] = DEFAULT_BOARDS): Wallet {
+  const board = findBoard(boards, raw);
+  if (!board) throw new GameError('invalid-argument', 'Unknown board');
+  if (wallet.owned.includes(board.id)) throw new GameError('failed-precondition', 'You already own this board');
+  if (board.pro) throw new GameError('failed-precondition', 'This board comes with Bao Pro');
+  if (board.onSale === false) throw new GameError('failed-precondition', 'This board is no longer for sale');
+  const price = board.price;
   if (wallet.coins < price) throw new GameError('failed-precondition', `You need ${price - wallet.coins} more coins`);
-  return { ...wallet, coins: wallet.coins - price, owned: [...wallet.owned, raw], equipped: raw };
+  return { ...wallet, coins: wallet.coins - price, owned: [...wallet.owned, board.id], equipped: board.id };
 }
 
-/** Owned boards can always be used; the Pro board while Bao Pro is active. */
-export function equipTheme(wallet: Wallet, raw: unknown, now = Date.now()): Wallet {
-  if (!isThemeId(raw)) throw new GameError('invalid-argument', 'Unknown board');
-  if (!wallet.owned.includes(raw)) {
-    if (!THEMES[raw].pro) throw new GameError('failed-precondition', 'Buy this board first');
+/**
+ * Owned boards can always be used (even once off sale), the Pro board while Bao Pro is
+ * active. A board must still be in the catalog: that's where its colours come from.
+ */
+export function equipTheme(wallet: Wallet, raw: unknown, now = Date.now(), boards: BoardDef[] = DEFAULT_BOARDS): Wallet {
+  const board = findBoard(boards, raw);
+  if (!board) throw new GameError('invalid-argument', 'Unknown board');
+  if (board.id !== DEFAULT_THEME && !wallet.owned.includes(board.id)) {
+    if (!board.pro) throw new GameError('failed-precondition', 'Buy this board first');
     if (!isProActive(wallet, now)) throw new GameError('failed-precondition', 'This board comes with Bao Pro');
   }
-  return { ...wallet, equipped: raw };
+  return { ...wallet, equipped: board.id };
 }
 
 /**
@@ -136,7 +145,7 @@ export function equipTheme(wallet: Wallet, raw: unknown, now = Date.now()): Wall
  */
 export function settleExpiredPro(wallet: Wallet, now: number): Wallet {
   if (isProActive(wallet, now) || wallet.owned.includes(wallet.equipped)) return wallet;
-  return { ...wallet, equipped: 'classic' };
+  return { ...wallet, equipped: DEFAULT_THEME };
 }
 
 /**
@@ -194,7 +203,7 @@ export interface PurchaseEvent {
  * app reads from RevenueCat directly) changes nothing here.
  */
 export function coinsForEvent(e: PurchaseEvent): number {
-  const pack = e.product_id ? COIN_PACKS[e.product_id] : undefined;
+  const pack = coinsForProduct(e.product_id);
   if (!pack) return 0;
   if (e.type === 'NON_RENEWING_PURCHASE' || e.type === 'INITIAL_PURCHASE') return pack;
   if (e.type === 'CANCELLATION') return -pack;

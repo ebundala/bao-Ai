@@ -7,5 +7,5 @@
       "@bao/engine": ["../packages/engine/src/index.ts"]
     }
   },
-  "include": ["src", "test"]
+  "include": ["src", "test", "scripts"]
 }

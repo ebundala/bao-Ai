@@ -1,11 +1,10 @@
-import { AD_REWARD, MIN_STAKE, REFILL_REWARD, THEMES, ThemeId } from '@bao/engine';
+import { AD_REWARD, BoardColors, BoardDef, DEFAULT_THEME, MIN_STAKE, REFILL_REWARD, ThemeId } from '@bao/engine';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { memo, ReactNode, useEffect, useRef, useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Pit } from '@/components/Pit';
-import { BOARD_COLORS } from '@/game/themes';
 import { useT } from '@/i18n';
 import { useMonetize } from '@/monetize/context';
 import { track } from '@/monitoring/analytics';
@@ -18,11 +17,8 @@ import { shade } from '@/ui/color';
 import { Coin } from '@/components/Coin';
 import { useStake } from '@/components/Stake';
 
-const IDS = Object.keys(THEMES) as ThemeId[];
-
 /** A strip of the board's pits in its own colours, on its own wood. */
-const Preview = memo(function Preview({ id }: { id: ThemeId }) {
-  const c = BOARD_COLORS[id];
+const Preview = memo(function Preview({ colors: c }: { colors: BoardColors }) {
   return (
     <BoardColorsOverride.Provider value={c}>
       <LinearGradient colors={[shade(c.wood, 0.14), shade(c.wood, -0.18)]} style={[styles.preview, { borderColor: c.woodEdge, borderBottomColor: shade(c.woodEdge, -0.3) }]}>
@@ -124,28 +120,30 @@ export default function ShopScreen() {
   // The coin pill on the home screen opens the shop on its coins tab.
   const params = useLocalSearchParams<{ tab?: string }>();
   const [tab, setTab] = useState<Tab>(params.tab === 'coins' ? 'coins' : 'boards');
-  const { wallet, online } = useAccount();
+  const { wallet, online, boards } = useAccount();
   const m = useMonetize();
   const [shopBusy, setShopBusy] = useState(false);
   const [busy, setBusy] = useState<ThemeId | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const owned = new Set(wallet?.owned ?? ['classic']);
+  const owned = new Set([DEFAULT_THEME, ...(wallet?.owned ?? [])]);
   // Coin boards are bought with coins (Pro or not); the Pro board comes with Pro.
-  const usable = (id: ThemeId) => owned.has(id) || (!!THEMES[id].pro && m.isPro);
-  const equipped = equippedTheme(wallet);
+  const usable = (b: BoardDef) => owned.has(b.id) || (!!b.pro && m.isPro);
+  const equipped = equippedTheme(wallet, boards);
+  // Boards taken off sale still show for the players who own them.
+  const shown = boards.filter((b) => b.onSale !== false || owned.has(b.id));
   const coins = useStake().coins ?? 0; // a new player's wallet isn't saved yet: they have the starter coins
   // Broke players get a refill from the ad (the server decides; this is just the label).
   const adReward = coins < MIN_STAKE ? REFILL_REWARD : AD_REWARD;
 
-  const act = async (id: ThemeId) => {
-    setBusy(id);
+  const act = async (b: BoardDef) => {
+    setBusy(b.id);
     setMessage(null);
     try {
-      if (usable(id)) await equipTheme({ theme: id });
+      if (usable(b)) await equipTheme({ theme: b.id });
       else {
-        await buyTheme({ theme: id });
-        track('board bought', { theme: id });
-        setMessage(tr('shop.yours', { name: THEMES[id].name }));
+        await buyTheme({ theme: b.id });
+        track('board bought', { theme: b.id });
+        setMessage(tr('shop.yours', { name: b.name }));
       }
     } catch (e) {
       setMessage(errorText(e));
@@ -211,27 +209,28 @@ export default function ShopScreen() {
 
       <Tabs tab={tab} onChange={setTab} />
       <TabBody shown={tab === 'boards'} from={-1}>
-      {IDS.map((id) => {
-        const has = usable(id);
-        const proBoard = !!THEMES[id].pro;
+      {shown.map((b) => {
+        const id = b.id;
+        const has = usable(b);
+        const proBoard = !!b.pro;
         const viaPro = has && !owned.has(id);
         const on = equipped === id;
-        const price = THEMES[id].price;
+        const price = b.price;
         const short = !has && coins < price;
         // The Pro board can't be bought with coins: without Pro it's offered through Go Pro.
         const lockedPro = proBoard && !has;
         const label = on ? tr('shop.inUse') : has ? tr('shop.use') : lockedPro ? tr('pro.go') : tr('shop.buy', { price });
         return (
           <Panel key={id} border={on ? '#3BD16F' : '#4B2C78'} style={styles.card}>
-            <Preview id={id} />
+            <Preview colors={b.colors} />
             <View style={styles.info}>
               <View style={{ flex: 1 }}>
-                <Text style={[styles.name, { color: t.text }]}>{THEMES[id].name}</Text>
+                <Text style={[styles.name, { color: t.text }]}>{b.name}</Text>
                 {viaPro && <Body muted>{tr('pro.board')}</Body>}
                 {lockedPro && <Body muted>{tr('pro.only')}</Body>}
               </View>
               {on ? (
-                <View style={styles.inUse} accessible accessibilityLabel={`${label} ${THEMES[id].name}`}>
+                <View style={styles.inUse} accessible accessibilityLabel={`${label} ${b.name}`}>
                   <Icon name="check" size={18} color="#3BD16F" stroke={3} />
                   <Text style={styles.inUseText}>{label}</Text>
                 </View>
@@ -240,9 +239,9 @@ export default function ShopScreen() {
                   tone={has ? 'teal' : 'gold'}
                   size="sm"
                   label={busy === id ? '…' : label}
-                  a11yLabel={`${label} ${THEMES[id].name}`}
+                  a11yLabel={`${label} ${b.name}`}
                   disabled={!online || busy !== null || (lockedPro ? !m.storeAvailable || shopBusy : short)}
-                  onPress={() => (lockedPro ? run(m.goPro) : act(id))}
+                  onPress={() => (lockedPro ? run(m.goPro) : act(b))}
                 />
               )}
             </View>

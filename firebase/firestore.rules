@@ -53,6 +53,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // The shop catalog (config/shop): public to read, edited in the Firebase console.
+    match /config/{name} {
+      allow read: if true;
+      allow write: if false;
+    }
+
     // Everything else (queues, users' push tokens, ...) is server-only.
     match /{document=**} {
       allow read, write: if false;

@@ -25,6 +25,9 @@ import {
   resign as resignLogic,
 } from './logic';
 import {
+  BoardDef,
+  parseBoards,
+  SHOP_CONFIG,
   Friend,
   League,
   LEAGUE_OPEN_TTL_MS,
@@ -494,11 +497,20 @@ export const claimDailyBonus = onCall({ region: REGION }, (req) =>
   }),
 );
 
+/**
+ * The shop's boards from the shop config document (built-in boards until it exists). Read in
+ * the purchase's transaction, so a price change can't slip between check and payment.
+ */
+async function readBoards(tx: Transaction): Promise<BoardDef[]> {
+  const snap = await tx.get(db.collection(SHOP_CONFIG.collection).doc(SHOP_CONFIG.doc));
+  return parseBoards(snap.exists ? snap.data() : null);
+}
+
 export const buyTheme = onCall({ region: REGION }, (req) =>
   guard(async () => {
     const uid = uidOf(req);
     return db.runTransaction(async (tx) => {
-      const wallet = buyThemeLogic(await readWallet(tx, uid), (req.data ?? {}).theme);
+      const wallet = buyThemeLogic(await readWallet(tx, uid), (req.data ?? {}).theme, await readBoards(tx));
       tx.set(walletRef(uid), wallet);
       return { coins: wallet.coins, equipped: wallet.equipped };
     });
@@ -509,7 +521,7 @@ export const equipTheme = onCall({ region: REGION }, (req) =>
   guard(async () => {
     const uid = uidOf(req);
     return db.runTransaction(async (tx) => {
-      const wallet = equipThemeLogic(await readWallet(tx, uid), (req.data ?? {}).theme);
+      const wallet = equipThemeLogic(await readWallet(tx, uid), (req.data ?? {}).theme, Date.now(), await readBoards(tx));
       tx.set(walletRef(uid), wallet);
       return { equipped: wallet.equipped };
     });
