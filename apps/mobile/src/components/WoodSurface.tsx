@@ -41,7 +41,8 @@ export const WoodSurface = memo(function WoodSurface({ look, radius, grain }: { 
 
 /** Starts downloading board textures, so they're ready (and cached) before a board shows. */
 export function prefetchTextures(looks: BoardLook[]) {
-  for (const look of looks) if (look.texture) Image.prefetch(look.texture.url).catch(() => {});
+  for (const look of looks)
+    for (const texture of [look.texture, look.pitTexture]) if (texture) Image.prefetch(texture.url).catch(() => {});
 }
 
 const styles = StyleSheet.create({

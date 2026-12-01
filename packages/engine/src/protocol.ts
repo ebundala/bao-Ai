@@ -140,9 +140,10 @@ export interface BoardTexture {
   opacity?: number;
 }
 
-/** A board's whole look: its colours and, optionally, a texture over the wood. */
+/** A board's whole look: its colours and, optionally, textures over the wood and the pits. */
 export interface BoardLook extends BoardColors {
   texture?: BoardTexture;
+  pitTexture?: BoardTexture;
 }
 
 /** A board in the shop catalog. */
@@ -159,11 +160,17 @@ export interface BoardDef {
    */
   onSale?: boolean;
   colors: BoardColors;
+  /** Over the wood: the board, its hand pits and the shop preview. */
   texture?: BoardTexture;
+  /** Over the floor of every pit (the rims and seeds keep their colours). */
+  pitTexture?: BoardTexture;
 }
 
 /** How a catalog board is drawn. */
-export const boardLook = (b: BoardDef): BoardLook => (b.texture ? { ...b.colors, texture: b.texture } : b.colors);
+export const boardLook = (b: BoardDef): BoardLook =>
+  b.texture || b.pitTexture
+    ? { ...b.colors, ...(b.texture && { texture: b.texture }), ...(b.pitTexture && { pitTexture: b.pitTexture }) }
+    : b.colors;
 
 /**
  * The shop's boards live in Firestore at SHOP_CONFIG (field `boards`: BoardDef[], in shop
@@ -210,6 +217,8 @@ function parseBoard(raw: unknown): BoardDef | null {
   const board: BoardDef = { id: r.id, name: r.name.trim(), price: r.price, colors: Object.fromEntries(COLOR_KEYS.map((k) => [k, c[k]!])) as unknown as BoardColors };
   const texture = parseTexture(r.texture);
   if (texture) board.texture = texture;
+  const pitTexture = parseTexture(r.pitTexture);
+  if (pitTexture) board.pitTexture = pitTexture;
   if (r.pro === true) board.pro = true;
   if (r.onSale === false) board.onSale = false;
   return board;

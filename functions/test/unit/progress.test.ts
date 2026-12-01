@@ -197,6 +197,13 @@ describe('shop catalog', () => {
     expect(http!.texture).toBeUndefined();
   });
 
+  it('reads a separate pit texture', () => {
+    const url = 'https://bao-mancala.web.app/boards/stone.webp';
+    const [, board] = parseBoards({ boards: [{ id: 'stone', name: 'S', price: 1, colors, pitTexture: { url, opacity: 0.5 } }] });
+    expect(board!.pitTexture).toEqual({ url, opacity: 0.5 });
+    expect(board!.texture).toBeUndefined();
+  });
+
   it('falls back to the built-in boards without a usable document, and always has Classic', () => {
     expect(parseBoards(null)).toEqual(DEFAULT_BOARDS);
     expect(parseBoards({ boards: 'nope' })).toEqual(DEFAULT_BOARDS);
