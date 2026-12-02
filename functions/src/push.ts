@@ -39,6 +39,18 @@ export function rematchMessage(tokens: string[], gameId: string, variant: Varian
   return { to: tokens, title: title(variant), body: 'Rematch on! Your move?', sound: 'default', data: { url: `/online/${gameId}` } };
 }
 
+/** The opponent asked for a rematch; tapping opens the finished game, where it can be accepted. */
+export function rematchAskedMessage(tokens: string[], gameId: string, variant: VariantId, name: string | undefined): PushMessage {
+  const who = name?.trim() || 'Your opponent';
+  return { to: tokens, title: title(variant), body: `${who} wants a rematch!`, sound: 'default', data: { url: `/online/${gameId}` } };
+}
+
+/** The friend turned the challenge down; tapping opens the app (the bell says who). */
+export function challengeDeclinedMessage(tokens: string[], name: string | undefined, variant: VariantId): PushMessage {
+  const who = name?.trim() || 'Your friend';
+  return { to: tokens, title: title(variant), body: `${who} can’t play right now.`, sound: 'default', data: { url: '/' } };
+}
+
 /**
  * Best-effort send through Expo's push service. Never throws: a failed
  * notification must not fail the move that triggered it.

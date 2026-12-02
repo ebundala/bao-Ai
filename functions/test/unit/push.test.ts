@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addToken, isExpoPushToken, MAX_TOKENS, yourTurnMessage } from '../../src/push';
+import { addToken, challengeDeclinedMessage, isExpoPushToken, MAX_TOKENS, rematchAskedMessage, yourTurnMessage } from '../../src/push';
 
 describe('push', () => {
   it('accepts only Expo push tokens', () => {
@@ -23,5 +23,17 @@ describe('push', () => {
     const m = yourTurnMessage(['ExpoPushToken[a]'], 'g1', 'bao-kiswahili');
     expect(m.title).toBe('Bao la Kiswahili');
     expect(m.data.url).toBe('/online/g1');
+  });
+
+  it('tells the opponent who wants a rematch, and opens the finished game', () => {
+    const m = rematchAskedMessage(['ExpoPushToken[a]'], 'g1', 'kalah', 'Amina');
+    expect(m.body).toBe('Amina wants a rematch!');
+    expect(m.data.url).toBe('/online/g1');
+    expect(rematchAskedMessage([], 'g1', 'kalah', ' ').body).toBe('Your opponent wants a rematch!');
+  });
+
+  it('tells the challenger when the friend can’t play', () => {
+    expect(challengeDeclinedMessage(['ExpoPushToken[a]'], 'Amina', 'kalah').body).toBe('Amina can’t play right now.');
+    expect(challengeDeclinedMessage([], undefined, 'kalah').body).toBe('Your friend can’t play right now.');
   });
 });

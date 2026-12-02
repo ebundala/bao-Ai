@@ -31,6 +31,7 @@ const ICONS = {
   music: [circle(8, 17, 3), circle(16, 15, 3), 'M11 17V6l8-2v11'],
   chat: ['M4 5h16v11H9l-5 4z'],
   close: ['M6 6l12 12M18 6L6 18'],
+  bell: ['M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z', 'M10 20.5a2 2 0 0 0 4 0'],
   menu: ['M4 6h16M4 12h16M4 18h16'],
   flag: ['M5 21V4', 'M5 4h12l-2 4 2 4H5'],
   share: ['M4 12v7h16v-7', 'M12 3v12', 'M7 8l5-5 5 5'],

@@ -72,8 +72,16 @@ export interface Invite {
   gameId: string | null;
   /** Each player's stake (the host's table); the friend pays it on joining. */
   stake?: number;
-  /** League match: only this player may join, and the result counts in the league. */
+  /** A challenge (to a friend, or a league match): only this player may join. */
   guest?: string;
+  /** The challenger's name, for the guest's notifications. */
+  hostName?: string;
+  /** Who joined (or turned down) the invite, for the host's notifications. */
+  guestName?: string;
+  /** When the friend joined. */
+  joinedAt?: number;
+  /** When the guest turned the challenge down (it can't be joined after that). */
+  declinedAt?: number;
   league?: LeagueRef;
 }
 

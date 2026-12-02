@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AudioPlayer, AudioSource, createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { useSyncExternalStore } from 'react';
 
-export type Sound = 'drop' | 'pick' | 'capture' | 'win';
+export type Sound = 'drop' | 'pick' | 'capture' | 'win' | 'notify';
 /** Realistic: recorded seeds and wood (assets/sounds/real). Classic: synthesized tones. */
 export type SoundStyle = 'realistic' | 'classic';
 
@@ -23,17 +23,20 @@ const SETS: Record<SoundStyle, Record<Sound, AudioSource[]>> = {
       require('../../assets/sounds/real/capture_2.wav'),
     ],
     win: [require('../../assets/sounds/real/win.wav')],
+    // A soft two-note chime for something new in the notifications (the same in both styles).
+    notify: [require('../../assets/sounds/notify.wav')],
   },
   classic: {
     drop: [require('../../assets/sounds/drop.wav')],
     pick: [require('../../assets/sounds/pick.wav')],
     capture: [require('../../assets/sounds/capture.wav')],
     win: [require('../../assets/sounds/win.wav')],
+    notify: [require('../../assets/sounds/notify.wav')],
   },
 };
 
 /** Sowing drops a seed every ~240 ms, so a few players take turns to avoid cutting each other off. */
-const MIN_PLAYERS: Record<Sound, number> = { drop: 3, pick: 2, capture: 1, win: 1 };
+const MIN_PLAYERS: Record<Sound, number> = { drop: 3, pick: 2, capture: 1, win: 1, notify: 1 };
 const ENABLED_KEY = 'bao.sound';
 const STYLE_KEY = 'bao.soundStyle';
 
@@ -73,8 +76,8 @@ function bank(s: SoundStyle): Bank {
     return takes.map((src) => Array.from({ length: each }, () => createAudioPlayer(src)));
   };
   const b: Bank = {
-    players: { drop: make('drop'), pick: make('pick'), capture: make('capture'), win: make('win') },
-    last: { drop: -1, pick: -1, capture: -1, win: -1 },
+    players: { drop: make('drop'), pick: make('pick'), capture: make('capture'), win: make('win'), notify: make('notify') },
+    last: { drop: -1, pick: -1, capture: -1, win: -1, notify: -1 },
     turn: 0,
   };
   banks[s] = b;

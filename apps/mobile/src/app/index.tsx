@@ -11,6 +11,7 @@ import { boardDimensions } from '@/game/boardLayout';
 import { VARIANTS, variantBlurb, variantOrigin } from '@/game/variants';
 import { StringKey, useT } from '@/i18n';
 import { AdCoinsButton } from '@/monetize/AdCoins';
+import { InboxButton } from '@/online/Inbox';
 import { useAccount } from '@/online/account';
 import { fonts, useTheme } from '@/theme';
 import { Backdrop, Btn, drop, Icon, IconName, Label, textDrop } from '@/ui';
@@ -45,7 +46,8 @@ export default function Home() {
   const v = VARIANTS[index]!;
   const count = VARIANTS.length;
   // Eight pit-widths across for every game (Bao's 8 pits, or 6 pits and two stores).
-  const pit = Math.max(18, Math.min(30, Math.floor((Math.min(width, 640) - 32 - 24 - 2 * 52 - 40) / 8)));
+  // Capped small enough that the whole home screen fits a phone without scrolling.
+  const pit = Math.max(18, Math.min(22, Math.floor((Math.min(width, 640) - 32 - 24 - 2 * 52 - 40) / 8)));
   const name = profile?.name?.trim();
   // The picker is as tall as the tallest board (plus its wooden lip), so switching between a
   // four-row Bao and a two-row board doesn't make the card jump; smaller boards sit centred.
@@ -188,8 +190,6 @@ export default function Home() {
               {name || tr('home.profile')}
             </Text>
           </Pressable>
-          {/* Free coins for an ad, right where the coins are (shown while ads are ready and rewards left). */}
-          <AdCoinsButton look="chip" />
           {online && (
             <Pressable
               accessibilityRole="link"
@@ -204,6 +204,8 @@ export default function Home() {
               </View>
             </Pressable>
           )}
+          {/* Games in progress and rematch requests. */}
+          <InboxButton />
         </View>
 
         <View style={styles.logoWrap} accessible accessibilityRole="header" accessibilityLabel="Bao">
@@ -277,7 +279,7 @@ export default function Home() {
           </View>
           <Btn
             tone="gold"
-            size="xl"
+            size="lg"
             icon="play"
             label={tr('home.play')}
             a11yLabel={`${tr('home.play')}: ${v.title}`}
@@ -289,6 +291,9 @@ export default function Home() {
             }
           />
         </View>
+
+        {/* Free coins for an ad (shown while ads are ready and rewards are left today). */}
+        <AdCoinsButton size="md" />
       </ScrollView>
 
       <View style={[styles.tabBar, { bottom: 12 + insets.bottom }]} accessibilityRole="tablist">
@@ -308,13 +313,14 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#120B2A' },
   page: {
     paddingHorizontal: 16,
-    paddingTop: 8,
+    paddingTop: 14,
     gap: 12,
     maxWidth: 640,
     width: '100%',
     alignSelf: 'center',
   },
-  hud: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52 },
+  // Drawn above the logo, so the coin and bell buttons' lip and shadow aren't covered.
+  hud: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, zIndex: 1 },
   me: {
     flex: 1,
     flexDirection: 'row',
@@ -327,8 +333,6 @@ const styles = StyleSheet.create({
     height: 48,
     borderRadius: 15,
     backgroundColor: '#F59A0B',
-    borderBottomWidth: 4,
-    borderBottomColor: '#8A3F0B',
     alignItems: 'center',
     justifyContent: 'center',
     ...drop,
@@ -365,8 +369,9 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: '#4B2C78',
     // The buttons' lip and drop shadow.
-    borderBottomWidth: 5,
-    borderBottomColor: '#0D0820',
+    // A darker purple lip, not near-black: black read as a shadow band across the button.
+    borderBottomWidth: 4,
+    borderBottomColor: '#33205C',
     ...drop,
   },
   coinText: { fontFamily: fonts.display, fontSize: 18 },
@@ -375,16 +380,15 @@ const styles = StyleSheet.create({
     height: 30,
     borderRadius: 15,
     backgroundColor: '#3BD16F',
-    borderBottomWidth: 3,
-    borderBottomColor: '#1E7E3E',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  logoWrap: { alignItems: 'center', gap: 4 },
+  // Pulled up under the HUD: the display font leaves room above its capitals.
+  logoWrap: { alignItems: 'center', gap: 2, marginTop: -8 },
   logo: {
     fontFamily: fonts.display,
     fontSize: 68,
-    lineHeight: 74,
+    lineHeight: 66,
     letterSpacing: 4,
     color: '#FFC93C',
   },
@@ -399,8 +403,8 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 0, height: 4 },
     textShadowRadius: 10,
   },
-  logoFace: { marginBottom: 6 },
-  logoCompact: { fontSize: 52, lineHeight: 58 },
+  logoFace: { marginBottom: 4 },
+  logoCompact: { fontSize: 52, lineHeight: 52 },
   // Same cream and hard lip as the player's name, straight on the sky.
   subtitle: {
     color: '#FFF4E0',

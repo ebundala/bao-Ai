@@ -81,11 +81,13 @@ import {
 } from './league';
 import {
   addToken,
+  challengeDeclinedMessage,
   challengeMessage,
   friendJoinedMessage,
   isExpoPushToken,
   rematchMessage,
   sendPush,
+  rematchAskedMessage,
   yourTurnMessage,
 } from './push';
 
@@ -391,7 +393,9 @@ export const joinInvite = onCall({ region: REGION }, (req) =>
       const now = Date.now();
       const snap = await tx.get(ref);
       const invite = checkJoin(snap.exists ? (snap.data() as Invite) : null, uid, now);
-      if (invite.guest && invite.guest !== uid) throw new GameError('permission-denied', 'This league match is for someone else');
+      if (invite.guest && invite.guest !== uid) throw new GameError('permission-denied', 'This challenge is for someone else');
+      if (invite.declinedAt) throw new GameError('failed-precondition', 'This challenge was turned down');
+      const me = await readProfile(tx, uid);
       const gameRef = db.collection('games').doc();
       if (invite.league) {
         // A league match: the fixture's `a` moves first; no stake (the entry fee paid for it).
@@ -407,7 +411,8 @@ export const joinInvite = onCall({ region: REGION }, (req) =>
       } else {
         tx.set(gameRef, await seatedGame(tx, uid, invite.variant, invite.host, uid, now, invite.stake ?? minStake(S())));
       }
-      tx.update(ref, { gameId: gameRef.id });
+      // The host's notifications say who joined.
+      tx.update(ref, { gameId: gameRef.id, joinedAt: now, guestName: me.name });
       return { gameId: gameRef.id, invite };
     });
     await sendPush(friendJoinedMessage(await tokensOf(invite.host), gameId, invite.variant));
@@ -429,6 +434,28 @@ export const cancelInvite = onCall({ region: REGION }, (req) =>
   }),
 );
 
+/**
+ * The friend a challenge is addressed to turns it down: the host's notifications say so, and
+ * the invite can't be joined any more (a league match can be challenged again).
+ */
+export const declineInvite = onCall({ region: REGION }, (req) =>
+  guard(async () => {
+    const uid = uidOf(req);
+    const ref = db.collection('invites').doc(normalizeCode((req.data ?? {}).code));
+    const out = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const invite = snap.data() as Invite | undefined;
+      if (!invite || invite.guest !== uid || invite.gameId || invite.declinedAt) return null;
+      const me = await readProfile(tx, uid);
+      const now = Date.now();
+      tx.update(ref, { declinedAt: now, expiresAt: now, guestName: me.name });
+      return { host: invite.host, name: me.name, variant: invite.variant };
+    });
+    if (out) await sendPush(challengeDeclinedMessage(await tokensOf(out.host), out.name, out.variant));
+    return { ok: true };
+  }),
+);
+
 /** Ask for a rematch; when both players have asked, a new game starts. */
 export const requestRematch = onCall({ region: REGION }, (req) =>
   guard(async () => {
@@ -441,8 +468,17 @@ export const requestRematch = onCall({ region: REGION }, (req) =>
       if (!snap.exists) throw new GameError('not-found', 'No such game');
       const outcome = requestRematchLogic(snap.data() as OnlineGame, uid, Date.now());
       if (!outcome.start) {
+        const before = snap.data() as OnlineGame;
         tx.set(ref, outcome.game);
-        return { started: false as const, opponent: outcome.game.players.find((p) => p !== uid)! };
+        const seat = outcome.game.players.indexOf(uid);
+        return {
+          started: false as const,
+          opponent: outcome.game.players[1 - seat]!,
+          // Tell the opponent only the first time this player asks.
+          firstAsk: !(before.rematchBy ?? []).includes(uid),
+          name: outcome.game.names?.[seat],
+          variant: outcome.game.variant,
+        };
       }
       const nextRef = db.collection('games').doc();
       // Swap seats: the previous North moves first.
@@ -466,6 +502,7 @@ export const requestRematch = onCall({ region: REGION }, (req) =>
       if (first !== uid) await sendPush(rematchMessage(await tokensOf(first), out.gameId, out.next.variant));
       return { gameId: out.gameId };
     }
+    if (out.firstAsk) await sendPush(rematchAskedMessage(await tokensOf(out.opponent), gameId, out.variant, out.name));
     return { gameId: null };
   }),
 );
@@ -676,7 +713,12 @@ export const challengeFixture = onCall({ region: REGION }, (req) =>
         }
         if (!inviteCodeFree(isnap.exists ? (isnap.data() as Invite) : null, now)) return null;
         const opponent = f.a === uid ? f.b : f.a;
-        tx.set(inviteRef, { ...newInvite(code, league!.variant, uid, now, 0, S()), guest: opponent, league: { id: leagueId, fixture: index } });
+        tx.set(inviteRef, {
+          ...newInvite(code, league!.variant, uid, now, 0, S()),
+          guest: opponent,
+          hostName: league!.names[uid] ?? 'A friend',
+          league: { id: leagueId, fixture: index },
+        });
         tx.set(leagueRef(leagueId), {
           ...league!,
           fixtures: league!.fixtures.map((x, i) => (i === index ? { ...x, inviteCode: code } : x)),
@@ -797,7 +839,8 @@ export const challengeFriend = onCall({ region: REGION }, (req) =>
         const snap = await tx.get(ref);
         const me = await readProfile(tx, uid);
         if (!inviteCodeFree(snap.exists ? (snap.data() as Invite) : null, now)) return null;
-        tx.set(ref, newInvite(code, variant, uid, now, stake, S()));
+        // Addressed to the friend: it shows in their notifications, and only they can join.
+        tx.set(ref, { ...newInvite(code, variant, uid, now, stake, S()), guest: other, hostName: me.name });
         return { code, name: me.name };
       });
       if (created) {

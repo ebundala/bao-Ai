@@ -10,6 +10,7 @@ import { googleAvailable, linkGoogle, signOutAccount, switchToGoogle } from '@/o
 import { connectPlayGames, playGamesAvailable } from '@/online/playGames';
 import { confirm } from '@/ui/confirm';
 import { challengeFriend, claimDailyBonus, errorText, removeFriend, setName, watchFriends } from '@/online/api';
+import { addNews } from '@/online/news';
 import { fonts, useTheme } from '@/theme';
 import { Body, Btn, Chip, field, Heading, Icon, Label, Panel, Screen } from '@/ui';
 import { Coin } from '@/components/Coin';
@@ -181,7 +182,9 @@ export default function ProfileScreen() {
             run(async () => {
               const { coins, reward, streak } = await claimDailyBonus({});
               track('daily bonus', { reward, streak });
-              return tr('profile.dailyDone', { reward, streak, n: coins });
+              const text = tr('profile.dailyDone', { reward, streak, n: coins });
+              addNews('daily', text);
+              return text;
             })
           }
         />

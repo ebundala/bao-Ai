@@ -40,12 +40,17 @@ export default function FriendsScreen() {
       (invite) => {
         if (invite?.gameId && !joined.current) {
           joined.current = true;
-          router.replace({ pathname: '/online/[gameId]', params: { gameId: invite.gameId } });
+          router.replace({ pathname: '/online/[gameId]', params: { gameId: invite.gameId, variant: invite.variant } });
+        }
+        // The friend turned it down: say so instead of waiting forever.
+        if (invite?.declinedAt) {
+          setCode(null);
+          setError(tr('friends.declined', { name: invite.guestName || tr('inbox.aFriend') }));
         }
       },
       (e) => setError(errorText(e)),
     );
-  }, [code]);
+  }, [code]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const create = async () => {
     setBusy(true);
@@ -110,6 +115,8 @@ export default function FriendsScreen() {
               <ActivityIndicator color={t.teal} />
               <Body>{tr('friends.waiting')}</Body>
             </View>
+            {/* No need to stay: the bell (and a push) says when they join or can't play. */}
+            <Body muted style={{ textAlign: 'center' }}>{tr('friends.canLeave')}</Body>
             <Btn tone="ghost" label={tr('friends.cancel')} onPress={cancel} />
           </>
         ) : (

@@ -120,6 +120,7 @@ export default function OnlineGameScreen() {
         status={status}
         clock={game.status === 'active' && !g.animating ? g.secondsLeft : null}
         over={game.status === 'finished' && !g.animating}
+        attention={game.status === 'finished' && theyAsked && !iAsked && !game.league}
         notice={
           g.error ??
           friendNote ??

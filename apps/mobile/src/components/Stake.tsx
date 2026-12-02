@@ -65,7 +65,7 @@ export function StakeNote({ stake, onChange, disabled }: { stake: number; onChan
         {short && <Btn tone="green" size="sm" label={tr('online.getCoins')} onPress={() => router.push('/shop')} />}
       </View>
       {/* Short of coins: an ad tops them up right here, without leaving the table. */}
-      {short && <AdCoinsButton look="row" />}
+      {short && <AdCoinsButton />}
       <Text style={[styles.cut, { color: t.muted }]}>{tr('online.cut', { cut: percent(settings.rake) })}</Text>
     </View>
   );

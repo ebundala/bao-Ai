@@ -4,6 +4,7 @@ import { t } from '@/i18n';
 import { track } from '@/monitoring/analytics';
 import { useAccount } from '@/online/account';
 import { claimAdReward, refreshPro } from '@/online/api';
+import { addNews } from '@/online/news';
 import { initAds, maybeShowInterstitial, showRewarded } from './ads';
 import {
   buyCoins as buyCoinsInStore,
@@ -97,7 +98,9 @@ export function MonetizeProvider({ children }: { children: ReactNode }) {
     if (outcome === 'purchased' || outcome === 'restored') {
       setStorePro(true);
       syncPro();
-      return t(outcome === 'purchased' ? 'pro.welcome' : 'pro.restored');
+      const text = t(outcome === 'purchased' ? 'pro.welcome' : 'pro.restored');
+      addNews('pro', text);
+      return text;
     }
     if (outcome === 'unavailable' || outcome === 'error') return t('pro.unavailable');
     return null;
@@ -113,13 +116,18 @@ export function MonetizeProvider({ children }: { children: ReactNode }) {
     const { coins, reward, refill = false, left, refillsLeft } = await claimAdReward({});
     // A broke player's ad is a refill (shown as such); otherwise a regular reward.
     track('ad reward', { reward, refill, left, refillsLeft });
-    if (refill) return t('shop.refillReward', { reward, coins });
-    return t(left === 1 ? 'shop.adRewardOne' : left === 0 ? 'shop.adRewardLast' : 'shop.adReward', { reward, coins, left });
+    const text = refill
+      ? t('shop.refillReward', { reward, coins })
+      : t(left === 1 ? 'shop.adRewardOne' : left === 0 ? 'shop.adRewardLast' : 'shop.adReward', { reward, coins, left });
+    addNews('coins', text);
+    return text;
   }, []);
 
   const buyCoins = useCallback(async (item: StoreItem) => {
     if (!(await buyCoinsInStore(item))) return null;
-    return t('shop.thanksCoins', { n: item.coins });
+    const text = t('shop.thanksCoins', { n: item.coins });
+    addNews('coins', text);
+    return text;
   }, []);
 
   const restore = useCallback(async () => {

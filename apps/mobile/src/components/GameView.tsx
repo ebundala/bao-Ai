@@ -52,6 +52,8 @@ interface Props {
   toolbar: ReactNode;
   /** The game has ended: a turned game opens its menu to offer what's next. */
   over?: boolean;
+  /** After the game: something in the menu needs an answer (the opponent wants a rematch), so open it. */
+  attention?: boolean;
   /** Seconds left to move (online). */
   clock?: number | null;
   /** Online: chat with the opponent. */
@@ -95,7 +97,7 @@ function labelFont(label: string, width: number): { fontSize: number; lines: num
 }
 
 export function GameView(props: Props) {
-  const { info, variant, state, frame, legalMoves, onPlay, bottom, name, detail, bot, botLevel, localPair, status, notice, toolbar, over, clock, chat, showLeave = true } = props;
+  const { info, variant, state, frame, legalMoves, onPlay, bottom, name, detail, bot, botLevel, localPair, status, notice, toolbar, over, attention, clock, chat, showLeave = true } = props;
   const t = useTheme();
   const tr = useT();
   const [selected, setSelected] = useState<number | null>(null);
@@ -104,6 +106,14 @@ export function GameView(props: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   // When the game ends, the menu offers what's next (new game, rematch…).
   useEffect(() => setMenuOpen(!!over), [over]);
+  // Something needs an answer (a rematch request): open the menu once when it arrives.
+  // Adjusted while rendering, as React suggests for state that follows a prop.
+  const wake = !!over && !!attention;
+  const [woken, setWoken] = useState(wake);
+  if (wake !== woken) {
+    setWoken(wake);
+    if (wake) setMenuOpen(true);
+  }
   const flip = bottom === 1;
   const [soundOn, toggleSound] = useSound();
   const [soundStyle, toggleStyle] = useSoundStyle();
@@ -423,11 +433,18 @@ export function GameView(props: Props) {
               <View style={styles.backdrop}>
                 {/* Tapping outside the card closes the menu (a sibling, so buttons don't nest). */}
                 <Pressable style={styles.cover} onPress={close} accessibilityLabel={tr('game.close')} />
-                <View style={[styles.menuCard, { backgroundColor: t.cardHi, borderColor: t.accent }]}>
+                {/* Landscape is short: after a game, the result sits beside the buttons, not above them. */}
+                <View style={[styles.menuCard, over && styles.menuCardWide, { backgroundColor: t.cardHi, borderColor: t.accent }]}>
                   <MenuX label={tr('game.close')} onPress={close} />
-                  {over ? resultHead : null}
-                  <Text style={[styles.menuTitle, { color: t.text }]}>{over ? status : tr('game.menu')}</Text>
-                  {notice && over ? <Text style={[styles.noticeSmall, { color: t.accent }]}>{notice}</Text> : null}
+                  {over ? (
+                    <View style={styles.menuSide}>
+                      {resultHead}
+                      <Text style={[styles.menuTitle, styles.menuTitleSide, { color: t.text }]}>{status}</Text>
+                      {notice ? <Text style={[styles.noticeSmall, { color: t.accent }]}>{notice}</Text> : null}
+                    </View>
+                  ) : (
+                    <Text style={[styles.menuTitle, { color: t.text }]}>{tr('game.menu')}</Text>
+                  )}
                   <ButtonWidth.Provider value={MENU_W}>
                     <CloseMenu.Provider value={close}>
                       <View style={styles.menuItems}>
@@ -646,6 +663,10 @@ const styles = StyleSheet.create({
   // Room under the title keeps the corner ✕ clear of the first row of buttons.
   menuTitle: { fontSize: 20, fontFamily: fonts.display, textAlign: 'center', marginTop: 4, marginBottom: 12, maxWidth: MENU_W * 2 + MENU_GAP },
   menuItems: { flexDirection: 'row', flexWrap: 'wrap', gap: MENU_GAP, width: MENU_W * 2 + MENU_GAP },
+  // A finished turned game: result on the left, buttons on the right (clear of the ✕).
+  menuCardWide: { flexDirection: 'row', gap: 20, paddingTop: 52 },
+  menuSide: { alignItems: 'center', gap: 6, width: 260, marginTop: -36 },
+  menuTitleSide: { marginBottom: 0, maxWidth: 260 },
   optionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 12, marginTop: 8 },
   // Move choices: the direction is what matters, so the arrow is big and the words small.

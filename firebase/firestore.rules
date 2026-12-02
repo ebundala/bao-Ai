@@ -26,7 +26,9 @@ service cloud.firestore {
 
     // The host watches their invite to learn when a friend joins.
     match /invites/{code} {
-      allow read: if request.auth != null && request.auth.uid == resource.data.host;
+      // The host, and the friend a challenge is addressed to (for their notifications).
+      allow read: if request.auth != null
+        && (request.auth.uid == resource.data.host || request.auth.uid == resource.data.get('guest', null));
       allow write: if false;
     }
 

@@ -19,6 +19,8 @@ export const resign = call<{ gameId: string }, { seq: number }>('resign');
 export const claimTimeout = call<{ gameId: string }, { seq: number }>('claimTimeout');
 export const createInvite = call<{ variant: VariantId; stake: number }, { code: string; expiresAt: number }>('createInvite');
 export const joinInvite = call<{ code: string }, { gameId: string }>('joinInvite');
+/** Turn down a challenge addressed to you (the challenger is told). */
+export const declineInvite = call<{ code: string }, { ok: true }>('declineInvite');
 export const cancelInvite = call<{ code: string }, { ok: true }>('cancelInvite');
 export const requestRematch = call<{ gameId: string }, { gameId: string | null }>('requestRematch');
 export const registerPushToken = call<{ token: string }, { ok: true }>('registerPushToken');
@@ -99,6 +101,48 @@ export function watchGame(gameId: string, cb: (g: OnlineGame) => void, onError: 
     doc(firebase().db, 'games', gameId),
     (snap) => snap.exists() && cb(snap.data() as OnlineGame),
     onError,
+  );
+}
+
+/** The player's online games still being played, most recently moved first. */
+export function watchActiveGames(uid: string, cb: (g: (OnlineGame & { id: string })[]) => void) {
+  return onSnapshot(
+    query(collection(firebase().db, 'games'), where('players', 'array-contains', uid), where('status', '==', 'active')),
+    (snap) => cb(snap.docs.map((d) => ({ ...(d.data() as OnlineGame), id: d.id })).sort((a, b) => b.updatedAt - a.updatedAt)),
+    () => cb([]),
+  );
+}
+
+/** The player's latest finished games, newest first: where a rematch request would be waiting. */
+export function watchRecentFinished(uid: string, cb: (g: (OnlineGame & { id: string })[]) => void) {
+  return onSnapshot(
+    query(
+      collection(firebase().db, 'games'),
+      where('players', 'array-contains', uid),
+      where('status', '==', 'finished'),
+      orderBy('updatedAt', 'desc'),
+      limit(5),
+    ),
+    (snap) => cb(snap.docs.map((d) => ({ ...(d.data() as OnlineGame), id: d.id }))),
+    () => cb([]),
+  );
+}
+
+/** Challenges addressed to the player (from a friend, or a league match) that nobody has joined yet. */
+export function watchChallenges(uid: string, cb: (i: Invite[]) => void) {
+  return onSnapshot(
+    query(collection(firebase().db, 'invites'), where('guest', '==', uid), where('gameId', '==', null), limit(20)),
+    (snap) => cb(snap.docs.map((d) => d.data() as Invite)),
+    () => cb([]),
+  );
+}
+
+/** The player's own latest invites and challenges: to hear when one is joined or turned down. */
+export function watchMyInvites(uid: string, cb: (i: Invite[]) => void) {
+  return onSnapshot(
+    query(collection(firebase().db, 'invites'), where('host', '==', uid), orderBy('createdAt', 'desc'), limit(10)),
+    (snap) => cb(snap.docs.map((d) => d.data() as Invite)),
+    () => cb([]),
   );
 }
 
