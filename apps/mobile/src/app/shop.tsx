@@ -78,8 +78,8 @@ function TabBody({ shown, from, children }: { shown: boolean; from: 1 | -1; chil
 function Tabs({ tab, onChange }: { tab: Tab; onChange: (tab: Tab) => void }) {
   const tr = useT();
   const tabs: [Tab, string][] = [
-    ['boards', tr('shop.boards')],
     ['coins', tr('shop.getCoins')],
+    ['boards', tr('shop.boards')],
   ];
   const [width, setWidth] = useState(0);
   const tabW = width > 0 ? (width - 2 * TAB_PAD - TAB_GAP) / 2 : 0;
@@ -119,9 +119,9 @@ function Tabs({ tab, onChange }: { tab: Tab; onChange: (tab: Tab) => void }) {
 export default function ShopScreen() {
   const t = useTheme();
   const tr = useT();
-  // The coin pill on the home screen opens the shop on its coins tab.
+  // The shop opens on its coins tab; a link can ask for the boards instead.
   const params = useLocalSearchParams<{ tab?: string }>();
-  const [tab, setTab] = useState<Tab>(params.tab === 'coins' ? 'coins' : 'boards');
+  const [tab, setTab] = useState<Tab>(params.tab === 'boards' ? 'boards' : 'coins');
   const { wallet, online, boards, settings } = useAccount();
   const m = useMonetize();
   const [shopBusy, setShopBusy] = useState(false);
@@ -210,7 +210,7 @@ export default function ShopScreen() {
       )}
 
       <Tabs tab={tab} onChange={setTab} />
-      <TabBody shown={tab === 'boards'} from={-1}>
+      <TabBody shown={tab === 'boards'} from={1}>
       {shown.map((b) => {
         const id = b.id;
         const has = usable(b);
@@ -251,7 +251,7 @@ export default function ShopScreen() {
         );
       })}
       </TabBody>
-      <TabBody shown={tab === 'coins'} from={1}>
+      <TabBody shown={tab === 'coins'} from={-1}>
         {online && (m.adsReady || m.items.length > 0) ? (
           <Panel>
             {m.adsReady && (
