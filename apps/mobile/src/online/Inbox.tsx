@@ -12,6 +12,7 @@ import { Btn, drop, Icon } from '@/ui';
 import { useAccount } from './account';
 import { claimDailyBonus, declineInvite, errorText, requestRematch, watchActiveGames, watchChallenges, watchMyInvites, watchRecentFinished } from './api';
 import { addNews, markNewsRead, type News, removeNews, useNews } from './news';
+import { registerForPush } from './push';
 
 type Game = OnlineGame & { id: string };
 
@@ -66,6 +67,12 @@ export function useInbox(): { items: InboxItem[]; dismiss: (key: string) => void
     });
     return () => sub.remove();
   }, []);
+
+  // Challenges and rematches arrive as pushes too: register this device once signed in, if
+  // the player already allowed notifications (opening the bell asks).
+  useEffect(() => {
+    if (uid && online) registerForPush({ ask: false });
+  }, [uid, online]);
 
   useEffect(() => {
     if (!uid || !online) return;
@@ -159,7 +166,10 @@ export function InboxButton() {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={count ? tr('inbox.labelCount', { n: count }) : tr('inbox.title')}
-        onPress={() => setOpen(true)}
+        onPress={() => {
+          setOpen(true);
+          registerForPush();
+        }}
         style={({ pressed }) => [styles.bell, { opacity: pressed ? 0.7 : 1 }]}
       >
         <Icon name="bell" size={24} color={count ? '#FFC93C' : '#C9B6E8'} stroke={2.4} />

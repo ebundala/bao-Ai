@@ -12,7 +12,7 @@ let registered = false;
  * simulators, in Expo Go on Android (no remote push since SDK 53) and before
  * an EAS project is set up.
  */
-export async function registerForPush(): Promise<void> {
+export async function registerForPush({ ask = true }: { ask?: boolean } = {}): Promise<void> {
   if (registered || !Device.isDevice) return;
   const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
   if (!projectId) return;
@@ -25,7 +25,8 @@ export async function registerForPush(): Promise<void> {
       });
     }
     let { status } = await Notifications.getPermissionsAsync();
-    if (status !== 'granted') status = (await Notifications.requestPermissionsAsync()).status;
+    // `ask: false` registers only if the player already allowed notifications (no prompt).
+    if (status !== 'granted' && ask) status = (await Notifications.requestPermissionsAsync()).status;
     if (status !== 'granted') return;
     // Android: the device's FCM token, which the server sends to directly (Firebase Cloud
     // Messaging delivers in the background too). iOS: an Expo push token, sent through Expo.

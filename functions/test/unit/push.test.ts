@@ -45,11 +45,12 @@ describe('push', () => {
     expect(isPushToken('has spaces '.repeat(20))).toBe(false);
   });
 
-  it('builds the FCM data message the app shows in the background and opens on tap', () => {
+  it('builds the FCM notification Android shows in the background, opening the game on tap', () => {
     const p = fcmPayload(['t1'], yourTurnMessage(['t1'], 'g1', 'kalah'));
     expect(p.tokens).toEqual(['t1']);
     expect(p.android.priority).toBe('high');
-    expect(p.data).toMatchObject({ title: 'Kalah', message: 'Your turn!', channelId: 'default' });
-    expect(JSON.parse(p.data.body)).toEqual({ url: '/online/g1' });
+    expect(p.notification).toEqual({ title: 'Kalah', body: 'Your turn!' });
+    expect(p.data).toEqual({ url: '/online/g1' });
+    expect(p.android.notification.channelId).toBe('default');
   });
 });

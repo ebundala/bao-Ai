@@ -1,2 +1,2 @@
 /** Web: no push notifications. */
-export async function registerForPush(): Promise<void> {}
+export async function registerForPush(_options?: { ask?: boolean }): Promise<void> {}

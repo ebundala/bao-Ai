@@ -85,21 +85,16 @@ async function sendExpo(message: PushMessage): Promise<void> {
 }
 
 /**
- * The FCM message for Android, in the shape expo-notifications reads: a high-priority data
- * message with title, message and the data as JSON in `body`. The app's notification service
- * shows it (in the background too, even when the app was closed) and a tap opens `url`.
+ * The FCM message for Android: a notification (Android shows it itself in the background and
+ * when the app is closed; the app shows it in the foreground) with the screen to open as data.
+ * A data-only message, Expo's own format, wasn't shown by the app's notification service.
  */
 export function fcmPayload(tokens: string[], message: PushMessage) {
   return {
     tokens,
-    data: {
-      title: message.title,
-      message: message.body,
-      body: JSON.stringify(message.data),
-      channelId: 'default',
-      sound: 'default',
-    },
-    android: { priority: 'high' as const, ttl: 3_600_000 },
+    notification: { title: message.title, body: message.body },
+    data: { url: message.data.url },
+    android: { priority: 'high' as const, ttl: 3_600_000, notification: { channelId: 'default', sound: 'default' } },
   };
 }
 
