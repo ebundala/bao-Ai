@@ -67,10 +67,10 @@ export function settleGame(game: OnlineGame, profiles: [Profile, Profile], s: Ga
     };
   };
   // Winner takes the pot (both stakes) less the house cut the game started with; a draw hands
-  // each stake back in full.
+  // back what each player put in (one may have covered both stakes).
   const stake = game.stake ?? 0;
   const rake = game.rake ?? DEFAULT_SETTINGS.rake;
-  const coin = (p: Player) => (score(p) === 1 ? winnings(stake, rake) : score(p) === 0.5 ? stake : 0);
+  const coin = (p: Player) => (score(p) === 1 ? winnings(stake, rake) : score(p) === 0.5 ? (game.paid?.[p] ?? stake) : 0);
   return { profiles: [update(0), update(1)], coins: [coin(0), coin(1)], ratingDelta };
 }
 

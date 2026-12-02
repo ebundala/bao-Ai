@@ -33,6 +33,15 @@ import {
   parseBoards,
   PRO_ENTITLEMENT,
   SHOP_CONFIG,
+  COINS_OFFERING,
+  coinsForProduct,
+  ANNOUNCEMENTS,
+  checkAnnouncement,
+  isAppLink,
+  parseAnnouncement,
+  SPONSORS,
+  Sponsor,
+  stakeShares,
   Friend,
   League,
   LeagueRef,
@@ -188,19 +197,23 @@ async function seatedGame(
   stake: number,
   random?: () => number,
   league?: LeagueRef,
+  /** What each player puts in (an invite one player sponsors); each the stake otherwise. */
+  shareOf?: (uid: string) => number,
 ) {
   const game = newGame(variant, a, b, now, random, S());
   const [p0, p1] = await Promise.all(game.players.map((uid) => readProfile(tx, uid)));
   // League matches are paid for by the league's entry fee; other games take the table's stake.
   if (league) stake = 0;
+  const shares = game.players.map((uid) => (stake ? (shareOf ? shareOf(uid) : stake) : 0)) as [number, number];
   if (stake) {
     const wallets = await Promise.all(game.players.map((uid) => readWallet(tx, uid)));
-    const paid = game.players.map((uid, i) => takeStake(wallets[i]!, stake, uid === me));
+    const paid = game.players.map((uid, i) => (shares[i] ? takeStake(wallets[i]!, shares[i]!, uid === me) : wallets[i]!));
     game.players.forEach((uid, i) => tx.set(walletRef(uid), paid[i]!));
   }
   return {
     ...game,
     stake,
+    ...(stake ? { paid: shares } : {}),
     ...(league ? { league } : {}),
     names: [p0!.name, p1!.name] as [string, string],
     ratings: [ratingOf(p0!, variant), ratingOf(p1!, variant)] as [number, number],
@@ -211,6 +224,14 @@ async function seatedGame(
 async function requireStake(uid: string, stake: number) {
   const w = await db.runTransaction((tx) => readWallet(tx, uid));
   takeStake(w, stake, true);
+}
+
+/** Who pays an invite's stakes, from a request (each their own when not given). */
+function sponsorOf(data: Record<string, unknown> | undefined): Sponsor {
+  const raw = data?.sponsor;
+  if (raw === undefined) return 'each';
+  if (!SPONSORS.includes(raw as Sponsor)) throw new HttpsError('invalid-argument', 'Unknown sponsor');
+  return raw as Sponsor;
 }
 
 /** The stake table a request asks for (the lowest when none is given). */
@@ -367,7 +388,9 @@ export const createInvite = onCall({ region: REGION }, (req) =>
     const variant = (req.data ?? {}).variant;
     if (!isVariant(variant)) throw new HttpsError('invalid-argument', 'Unknown variant');
     const stake = stakeOf(req.data);
-    await requireStake(uid, stake);
+    const sponsor = sponsorOf(req.data);
+    const { host } = stakeShares(stake, sponsor);
+    if (host) await requireStake(uid, host);
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = makeInviteCode();
       const ref = db.collection('invites').doc(code);
@@ -375,7 +398,8 @@ export const createInvite = onCall({ region: REGION }, (req) =>
         const now = Date.now();
         const snap = await tx.get(ref);
         if (!inviteCodeFree(snap.exists ? (snap.data() as Invite) : null, now)) return null;
-        const invite = newInvite(code, variant, uid, now, stake, S());
+        const me = await readProfile(tx, uid);
+        const invite = { ...newInvite(code, variant, uid, now, stake, S()), sponsor, hostName: me.name };
         tx.set(ref, invite);
         return invite;
       });
@@ -397,6 +421,15 @@ export const joinInvite = onCall({ region: REGION }, (req) =>
       const invite = checkJoin(snap.exists ? (snap.data() as Invite) : null, uid, now);
       if (invite.guest && invite.guest !== uid) throw new GameError('permission-denied', 'This challenge is for someone else');
       if (invite.declinedAt) throw new GameError('failed-precondition', 'This challenge was turned down');
+      const shares = stakeShares(invite.stake ?? minStake(S()), invite.sponsor);
+      // Asked to cover both stakes: the guest says yes first (the app asks, then joins with accept).
+      if (!invite.league && invite.sponsor === 'guest' && (req.data ?? {}).accept !== true) {
+        throw new HttpsError('failed-precondition', `${invite.hostName || 'Your friend'} asks you to cover both stakes: ${shares.guest} coins`, {
+          confirm: true,
+          cost: shares.guest,
+          hostName: invite.hostName ?? null,
+        });
+      }
       const me = await readProfile(tx, uid);
       const gameRef = db.collection('games').doc();
       if (invite.league) {
@@ -411,7 +444,9 @@ export const joinInvite = onCall({ region: REGION }, (req) =>
           fixtures: league!.fixtures.map((x, i) => (i === invite.league!.fixture ? { ...x, gameId: gameRef.id, inviteCode: null } : x)),
         });
       } else {
-        tx.set(gameRef, await seatedGame(tx, uid, invite.variant, invite.host, uid, now, invite.stake ?? minStake(S())));
+        const stake = invite.stake ?? minStake(S());
+        const shareOf = (u: string) => (u === invite.host ? shares.host : shares.guest);
+        tx.set(gameRef, await seatedGame(tx, uid, invite.variant, invite.host, uid, now, stake, undefined, undefined, shareOf));
       }
       // The host's notifications say who joined.
       tx.update(ref, { gameId: gameRef.id, joinedAt: now, guestName: me.name });
@@ -832,7 +867,9 @@ export const challengeFriend = onCall({ region: REGION }, (req) =>
     if (!isVariant(variant)) throw new HttpsError('invalid-argument', 'Unknown variant');
     if (!(await friendRef(uid, other).get()).exists) throw new HttpsError('permission-denied', 'Add them as a friend first');
     const stake = stakeOf(req.data as Record<string, unknown>);
-    await requireStake(uid, stake);
+    const sponsor = sponsorOf(req.data as Record<string, unknown>);
+    const { host } = stakeShares(stake, sponsor);
+    if (host) await requireStake(uid, host);
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = makeInviteCode();
       const ref = db.collection('invites').doc(code);
@@ -842,7 +879,7 @@ export const challengeFriend = onCall({ region: REGION }, (req) =>
         const me = await readProfile(tx, uid);
         if (!inviteCodeFree(snap.exists ? (snap.data() as Invite) : null, now)) return null;
         // Addressed to the friend: it shows in their notifications, and only they can join.
-        tx.set(ref, { ...newInvite(code, variant, uid, now, stake, S()), guest: other, hostName: me.name });
+        tx.set(ref, { ...newInvite(code, variant, uid, now, stake, S()), sponsor, guest: other, hostName: me.name });
         return { code, name: me.name };
       });
       if (created) {
@@ -1218,5 +1255,129 @@ export const joinPreview = onRequest({ region: REGION, memory: '256MiB' }, async
     const fallback = `<!DOCTYPE html><html><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /></head><body style="font-family:sans-serif;text-align:center;padding:40px;background:#140b24;color:#f6ecff"><h1>Bao</h1><p>Your invite code is <b>${code}</b>.</p><p><a style="color:#ffc93c" href="${origin}/">Open Bao</a> and enter it under Play with a friend.</p></body></html>`;
     res.status(200).type('html').send(withPreview(fallback, invitePreview(origin, code, null)));
   }
+});
+
+// ——— Announcements ———
+
+const announcementsRef = () => db.collection(ANNOUNCEMENTS);
+
+/** Every announcement, newest first, for the admin portal. */
+export const adminListAnnouncements = onCall({ region: REGION }, async (req) => {
+  await requireOwner(req);
+  const snap = await announcementsRef().orderBy('createdAt', 'desc').limit(100).get();
+  return { announcements: snap.docs.map((d) => parseAnnouncement(d.id, d.data())).filter(Boolean) };
+});
+
+/** Creates (no id) or updates an announcement; checked in full. */
+export const adminSaveAnnouncement = onCall({ region: REGION }, async (req) => {
+  const email = await requireOwner(req);
+  const data = (req.data ?? {}) as Record<string, unknown>;
+  const { problems, value } = checkAnnouncement(data);
+  if (!value) throw new HttpsError('invalid-argument', problems.join('\n'), { problems });
+  const now = Date.now();
+  const id = typeof data.id === 'string' && /^[A-Za-z0-9]{1,40}$/.test(data.id) ? data.id : null;
+  const ref = id ? announcementsRef().doc(id) : announcementsRef().doc();
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (id && !snap.exists) throw new HttpsError('not-found', 'That announcement was deleted');
+    const before = snap.data() ?? {};
+    tx.set(ref, { ...value, createdAt: before.createdAt ?? now, pushedAt: before.pushedAt ?? null, updatedAt: now, updatedBy: email });
+  });
+  return { id: ref.id };
+});
+
+export const adminDeleteAnnouncement = onCall({ region: REGION }, async (req) => {
+  await requireOwner(req);
+  const id = (req.data ?? {}).id;
+  if (typeof id !== 'string' || !/^[A-Za-z0-9]{1,40}$/.test(id)) throw new HttpsError('invalid-argument', 'id is required');
+  await announcementsRef().doc(id).delete();
+  return { ok: true };
+});
+
+/**
+ * Pushes an announcement to every player with notifications on. The tap opens the
+ * announcement's app screen (or the home screen, where the bell shows it with its link).
+ */
+export const adminPushAnnouncement = onCall({ region: REGION, timeoutSeconds: 300, memory: '512MiB' }, async (req) => {
+  await requireOwner(req);
+  const id = (req.data ?? {}).id;
+  if (typeof id !== 'string' || !/^[A-Za-z0-9]{1,40}$/.test(id)) throw new HttpsError('invalid-argument', 'id is required');
+  const snap = await announcementsRef().doc(id).get();
+  const a = snap.exists ? parseAnnouncement(id, snap.data()) : null;
+  if (!a) throw new HttpsError('not-found', 'No such announcement');
+  if (!a.active) throw new HttpsError('failed-precondition', 'Make it active before pushing it');
+  const url = isAppLink(a.link) ? a.link : '/';
+  let devices = 0;
+  let last: FirebaseFirestore.QueryDocumentSnapshot | undefined;
+  // Page through every player with push tokens, sending a batch per page.
+  for (;;) {
+    let q = db.collection('users').orderBy('__name__').limit(400);
+    if (last) q = q.startAfter(last);
+    const page = await q.get();
+    if (page.empty) break;
+    const tokens = page.docs.flatMap((d) => (d.data().pushTokens as string[] | undefined) ?? []);
+    for (let i = 0; i < tokens.length; i += 450) {
+      await sendPush({ to: tokens.slice(i, i + 450), title: a.title, body: a.body, sound: 'default', data: { url } });
+    }
+    devices += tokens.length;
+    last = page.docs[page.docs.length - 1];
+    if (page.size < 400) break;
+  }
+  await snap.ref.update({ pushedAt: Date.now() });
+  return { devices };
+});
+
+// ——— Coin bags (from RevenueCat) ———
+
+/**
+ * The coin bags as RevenueCat has them: every coins_<n> product, the store it's in, whether
+ * the app offers it (in the "coins" offering), and its price where RevenueCat knows it (Test
+ * Store prices; Play and App Store prices are set in the stores' consoles).
+ */
+export const adminCoinBags = onCall({ region: REGION, secrets: [revenuecatSecretKey] }, async (req) => {
+  await requireOwner(req);
+  const key = revenuecatSecretKey.value();
+  if (!key?.startsWith('sk_')) throw new HttpsError('failed-precondition', 'RevenueCat isn’t set up on the server (REVENUECAT_SECRET_API_KEY)');
+  const { project } = await revenuecatProject(key);
+  const get = async <T>(path: string): Promise<T> => {
+    const res = await revenuecatGet(key, `/projects/${project}${path}`);
+    if (!res.ok) throw new HttpsError('unavailable', `RevenueCat returned ${res.status} for ${path}`);
+    return (await res.json()) as T;
+  };
+  type List<T> = { items: T[] };
+  const [apps, products, offerings] = await Promise.all([
+    get<List<{ id: string; name: string; type: string }>>('/apps?limit=50'),
+    get<List<{ id: string; store_identifier: string; app_id: string; type: string; display_name: string | null; state?: string }>>('/products?limit=200'),
+    get<List<{ id: string; lookup_key: string }>>('/offerings?limit=50'),
+  ]);
+  const coinsOffering = offerings.items.find((o) => o.lookup_key === COINS_OFFERING);
+  const offered = new Set<string>();
+  if (coinsOffering) {
+    const packages = await get<List<{ id: string; lookup_key: string }>>(`/offerings/${coinsOffering.id}/packages?limit=50`);
+    const attached = await Promise.all(
+      packages.items.map((p) => get<List<{ product: { id: string } } | { id: string }>>(`/packages/${p.id}/products?limit=50`).catch(() => ({ items: [] }))),
+    );
+    for (const list of attached) for (const item of list.items) offered.add('product' in item ? item.product.id : item.id);
+  }
+  const appOf = new Map(apps.items.map((a) => [a.id, a]));
+  const bags = products.items.filter((p) => coinsForProduct(p.store_identifier) > 0);
+  const priced = await Promise.all(
+    bags.map(async (p) => {
+      const app = appOf.get(p.app_id);
+      let prices: { amount_micros: number; currency: string }[] = [];
+      if (app?.type === 'test_store') prices = await get<{ amount_micros: number; currency: string }[]>(`/products/${p.id}/test_store_prices`).catch(() => []);
+      return {
+        productId: p.store_identifier,
+        coins: coinsForProduct(p.store_identifier),
+        store: app?.name ?? p.app_id,
+        storeType: app?.type ?? 'unknown',
+        offered: offered.has(p.id),
+        archived: p.state === 'archived',
+        prices: prices.map((x) => ({ amount: x.amount_micros / 1_000_000, currency: x.currency })),
+      };
+    }),
+  );
+  priced.sort((a, b) => a.coins - b.coins || a.store.localeCompare(b.store));
+  return { offering: coinsOffering ? COINS_OFFERING : null, bags: priced };
 });
 

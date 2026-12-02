@@ -1,4 +1,4 @@
-import { minStake, winnings } from '@bao/engine';
+import { minStake, type Sponsor, stakeShares, winnings } from '@bao/engine';
 import { router } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 import { useT } from '@/i18n';
@@ -71,7 +71,33 @@ export function StakeNote({ stake, onChange, disabled }: { stake: number; onChan
   );
 }
 
+/**
+ * Who puts the stakes in for an invite or challenge: each their own, the host both (a treat for
+ * the friend), or the friend both (asked: they confirm before joining).
+ */
+export function SponsorPicker({ stake, sponsor, onChange, disabled }: { stake: number; sponsor: Sponsor; onChange: (s: Sponsor) => void; disabled?: boolean }) {
+  const t = useTheme();
+  const tr = useT();
+  const { coins } = useStake();
+  const shares = stakeShares(stake, sponsor);
+  const short = coins !== null && coins < shares.host;
+  return (
+    <View style={styles.sponsor}>
+      <Text style={[styles.label, { color: t.muted }]}>{tr('sponsor.title')}</Text>
+      <View style={styles.tables} accessibilityRole="radiogroup">
+        {(['each', 'host', 'guest'] as const).map((s) => (
+          <Chip key={s} label={tr(`sponsor.${s}`)} on={s === sponsor} fill disabled={disabled} onPress={() => onChange(s)} />
+        ))}
+      </View>
+      <Text style={[styles.sub, { color: short ? t.danger : t.muted }]}>
+        {short ? tr('online.needCoins', { stake: shares.host }) : tr('sponsor.shares', { you: shares.host, friend: shares.guest })}
+      </Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  sponsor: { gap: 8 },
   card: { borderWidth: 2, borderRadius: 20, padding: 14, gap: 10, backgroundColor: 'rgba(13,8,32,0.72)' },
   label: { fontSize: 12, fontFamily: fonts.black, letterSpacing: 1, textTransform: 'uppercase' },
   tables: { flexDirection: 'row', gap: 8 },

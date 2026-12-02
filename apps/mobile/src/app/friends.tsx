@@ -1,4 +1,4 @@
-import { type VariantId } from '@bao/engine';
+import { type Sponsor, type VariantId } from '@bao/engine';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -11,7 +11,7 @@ import { registerForPush } from '@/online/push';
 import { shareInvite } from '@/online/share';
 import { fonts, useTheme } from '@/theme';
 import { Body, Btn, Chip, codeField, Heading, Panel, Screen } from '@/ui';
-import { StakeNote, useTable } from '@/components/Stake';
+import { SponsorPicker, StakeNote, useTable } from '@/components/Stake';
 import { useSettings } from '@/online/account';
 
 export default function FriendsScreen() {
@@ -26,6 +26,7 @@ export default function FriendsScreen() {
   // Each player's stake for the game (the friend pays it on joining).
   const [picked, setStake] = useState(useSettings().stakeTables[0]!);
   const stake = useTable(picked);
+  const [sponsor, setSponsor] = useState<Sponsor>('each');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shared, setShared] = useState<string | null>(null);
@@ -57,9 +58,9 @@ export default function FriendsScreen() {
     setError(null);
     try {
       await ensureSignedIn();
-      const res = await createInvite({ variant, stake });
+      const res = await createInvite({ variant, stake, sponsor });
       setCode(res.code);
-      track('invite created', { variant, stake });
+      track('invite created', { variant, stake, sponsor });
       registerForPush();
     } catch (e) {
       setError(errorText(e));
@@ -126,6 +127,7 @@ export default function FriendsScreen() {
                 <Chip key={v.id} label={v.title} on={v.id === variant} onPress={() => setVariant(v.id)} />
               ))}
             </View>
+            <SponsorPicker stake={stake} sponsor={sponsor} onChange={setSponsor} disabled={busy} />
             <Btn tone="gold" size="lg" label={tr(busy ? 'friends.creating' : 'friends.create')} disabled={busy} onPress={create} />
           </>
         )}

@@ -23,6 +23,8 @@ export interface OnlineGame {
   league?: LeagueRef;
   /** Coins each player put in (the table's stake; 0 for league matches). Missing on games from before stakes. */
   stake?: number;
+  /** Coins each seat actually put in, [South, North]: differs from the stake when one player covered both. */
+  paid?: [number, number];
   /** The house cut when the game started (settings.rake); missing on older games. */
   rake?: number;
   /** Time per move in this game (settings.turnSeconds when it started); missing on older games. */
@@ -61,6 +63,17 @@ export interface Ticket {
 }
 
 /** Document at invites/{code}: a private game waiting for a friend. */
+/** Who pays an invite's stakes. */
+export type Sponsor = 'each' | 'host' | 'guest';
+export const SPONSORS: readonly Sponsor[] = ['each', 'host', 'guest'];
+
+/** What the host and the guest each put in for an invite at `stake`, by who sponsors it. */
+export function stakeShares(stake: number, sponsor: Sponsor | undefined): { host: number; guest: number } {
+  if (sponsor === 'host') return { host: 2 * stake, guest: 0 };
+  if (sponsor === 'guest') return { host: 0, guest: 2 * stake };
+  return { host: stake, guest: stake };
+}
+
 export interface Invite {
   code: string;
   variant: VariantId;
@@ -72,6 +85,8 @@ export interface Invite {
   gameId: string | null;
   /** Each player's stake (the host's table); the friend pays it on joining. */
   stake?: number;
+  /** Who puts the stakes in: each their own (the default), the host both, or the guest both (asked by the host). */
+  sponsor?: Sponsor;
   /** A challenge (to a friend, or a league match): only this player may join. */
   guest?: string;
   /** The challenger's name, for the guest's notifications. */

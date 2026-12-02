@@ -64,3 +64,55 @@ const subscribe = (l: () => void) => {
 export function useNews(): News[] {
   return useSyncExternalStore(subscribe, () => items, () => items);
 }
+
+// ——— Announcements: which ones this device has seen or dismissed ———
+
+const MARKS_KEY = 'bao.announcementMarks';
+interface Marks {
+  seen: string[];
+  dismissed: string[];
+}
+let marks: Marks = { seen: [], dismissed: [] };
+const markListeners = new Set<() => void>();
+const emitMarks = () => markListeners.forEach((l) => l());
+const saveMarks = () => AsyncStorage.setItem(MARKS_KEY, JSON.stringify(marks)).catch(() => {});
+
+AsyncStorage.getItem(MARKS_KEY)
+  .then((raw) => {
+    const saved = raw ? (JSON.parse(raw) as Partial<Marks>) : null;
+    if (saved) {
+      marks = {
+        seen: [...new Set([...marks.seen, ...(saved.seen ?? [])])].slice(-200),
+        dismissed: [...new Set([...marks.dismissed, ...(saved.dismissed ?? [])])].slice(-200),
+      };
+      emitMarks();
+    }
+  })
+  .catch(() => {});
+
+/** The list was opened with these announcements in it. */
+export function markAnnouncementsSeen(ids: string[]): void {
+  const fresh = ids.filter((id) => !marks.seen.includes(id));
+  if (!fresh.length) return;
+  marks = { ...marks, seen: [...marks.seen, ...fresh].slice(-200) };
+  saveMarks();
+  emitMarks();
+}
+
+export function dismissAnnouncement(id: string): void {
+  if (marks.dismissed.includes(id)) return;
+  marks = { ...marks, dismissed: [...marks.dismissed, id].slice(-200) };
+  saveMarks();
+  emitMarks();
+}
+
+const subscribeMarks = (l: () => void) => {
+  markListeners.add(l);
+  return () => {
+    markListeners.delete(l);
+  };
+};
+
+export function useAnnouncementMarks(): Marks {
+  return useSyncExternalStore(subscribeMarks, () => marks, () => marks);
+}

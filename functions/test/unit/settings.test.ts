@@ -12,6 +12,7 @@ import {
   minStake,
   parseSettings,
   SETTINGS_SPEC,
+  stakeShares,
 } from '@bao/engine';
 import { newGame, pairOrWait } from '../../src/logic';
 import { claimAdReward, claimDaily, defaultWallet, settleGame, defaultProfile } from '../../src/progress';
@@ -94,5 +95,18 @@ describe('remote settings', () => {
     const game = newGame('kalah', 'a', 'b', T0);
     expect(() => prepareChat(game, 'a', { text: 'hi' }, { last: T0, count: 0 }, T0 + 4_000, s)).toThrow('Slow down');
     expect(() => prepareChat(game, 'a', { text: 'hi' }, { last: 0, count: 1 }, T0, s)).toThrow('enough chat');
+  });
+
+  it('lets one player sponsor both stakes, and refunds a draw to whoever paid', () => {
+    expect(stakeShares(50, 'each')).toEqual({ host: 50, guest: 50 });
+    expect(stakeShares(50, undefined)).toEqual({ host: 50, guest: 50 });
+    expect(stakeShares(50, 'host')).toEqual({ host: 100, guest: 0 });
+    expect(stakeShares(50, 'guest')).toEqual({ host: 0, guest: 100 });
+    const g = { ...newGame('kalah', 'a', 'b', T0, () => 0), stake: 50, rake: 0.1, paid: [100, 0] as [number, number] };
+    const profiles: [ReturnType<typeof defaultProfile>, ReturnType<typeof defaultProfile>] = [defaultProfile('a', T0), defaultProfile('b', T0)];
+    // The pot is still both stakes: the winner gets it less the cut, whoever paid.
+    expect(settleGame({ ...g, status: 'finished', winner: 1 }, profiles).coins).toEqual([0, 90]);
+    // A draw gives the sponsor back what they put in.
+    expect(settleGame({ ...g, status: 'finished', winner: 'draw' }, profiles).coins).toEqual([100, 0]);
   });
 });

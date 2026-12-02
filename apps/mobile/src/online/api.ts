@@ -1,4 +1,4 @@
-import { type BoardDef, type ChatMessage, type GameSettings, parseSettings, SETTINGS_CONFIG, type Friend, type Invite, type League, type Move, type OnlineGame, parseBoards, type Profile, type QuickChat, SHOP_CONFIG, type ThemeId, type Ticket, type VariantId, type Wallet } from '@bao/engine';
+import { type Announcement, ANNOUNCEMENTS, parseAnnouncement, type BoardDef, type ChatMessage, type GameSettings, parseSettings, SETTINGS_CONFIG, type Friend, type Invite, type League, type Move, type OnlineGame, parseBoards, type Profile, type QuickChat, SHOP_CONFIG, type Sponsor, type ThemeId, type Ticket, type VariantId, type Wallet } from '@bao/engine';
 import { collection, doc, getDocs, limit, limitToLast, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { t } from '@/i18n';
@@ -17,8 +17,8 @@ export const submitMove = call<{ gameId: string; move: Move; expectedSeq: number
 );
 export const resign = call<{ gameId: string }, { seq: number }>('resign');
 export const claimTimeout = call<{ gameId: string }, { seq: number }>('claimTimeout');
-export const createInvite = call<{ variant: VariantId; stake: number }, { code: string; expiresAt: number }>('createInvite');
-export const joinInvite = call<{ code: string }, { gameId: string }>('joinInvite');
+export const createInvite = call<{ variant: VariantId; stake: number; sponsor?: Sponsor }, { code: string; expiresAt: number }>('createInvite');
+export const joinInvite = call<{ code: string; accept?: boolean }, { gameId: string }>('joinInvite');
 /** Turn down a challenge addressed to you (the challenger is told). */
 export const declineInvite = call<{ code: string }, { ok: true }>('declineInvite');
 export const cancelInvite = call<{ code: string }, { ok: true }>('cancelInvite');
@@ -38,7 +38,7 @@ export const buyTheme = call<{ theme: ThemeId }, { coins: number; equipped: Them
 export const equipTheme = call<{ theme: ThemeId }, { equipped: ThemeId }>('equipTheme');
 export const addFriend = call<{ gameId: string }, Friend>('addFriend');
 export const removeFriend = call<{ uid: string }, { ok: true }>('removeFriend');
-export const challengeFriend = call<{ uid: string; variant: VariantId }, { code: string }>('challengeFriend');
+export const challengeFriend = call<{ uid: string; variant: VariantId; sponsor?: Sponsor }, { code: string }>('challengeFriend');
 
 export function watchProfile(uid: string, cb: (p: Profile | null) => void) {
   return onSnapshot(doc(firebase().db, 'profiles', uid), (s) => cb((s.data() as Profile) ?? null), () => cb(null));
@@ -142,6 +142,15 @@ export function watchMyInvites(uid: string, cb: (i: Invite[]) => void) {
   return onSnapshot(
     query(collection(firebase().db, 'invites'), where('host', '==', uid), orderBy('createdAt', 'desc'), limit(10)),
     (snap) => cb(snap.docs.map((d) => d.data() as Invite)),
+    () => cb([]),
+  );
+}
+
+/** Active announcements from the admin portal (each still checked against its dates when shown). */
+export function watchAnnouncements(cb: (a: Announcement[]) => void) {
+  return onSnapshot(
+    query(collection(firebase().db, ANNOUNCEMENTS), where('active', '==', true), limit(30)),
+    (snap) => cb(snap.docs.map((d) => parseAnnouncement(d.id, d.data())).filter((a): a is Announcement => a !== null)),
     () => cb([]),
   );
 }

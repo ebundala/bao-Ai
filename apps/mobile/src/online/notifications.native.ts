@@ -1,3 +1,4 @@
+import { isAppLink } from '@bao/engine';
 import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
 import { useEffect } from 'react';
@@ -16,7 +17,8 @@ function open(notification: Notifications.Notification) {
   const trigger = notification.request.trigger as { remoteMessage?: { data?: Record<string, string> } } | null;
   const url = notification.request.content.data?.url ?? trigger?.remoteMessage?.data?.url;
   // Only follow links to our own game and invite screens.
-  if (typeof url === 'string' && /^\/(online|join)\/[A-Za-z0-9]+$/.test(url)) router.push(url as `/online/${string}`);
+  // Only follow links to our own screens: a game or invite, or a screen an announcement names.
+  if (typeof url === 'string' && (/^\/(online|join)\/[A-Za-z0-9]+$/.test(url) || isAppLink(url))) router.push(url as `/online/${string}`);
   Notifications.clearLastNotificationResponse();
 }
 

@@ -26,18 +26,30 @@ export default function JoinScreen() {
   // On Android web, wait for the live settings before joining, so the offer isn't skipped.
   const ready = !androidWeb || settingsLive || inBrowser;
 
-  useEffect(() => {
-    if (started.current || !code || !ready || offerApp) return;
-    started.current = true;
+  // The host asked this player to cover both stakes: they say yes before any coins move.
+  const [confirm, setConfirm] = useState<{ cost: number; name: string } | null>(null);
+  const join = (accept: boolean) => {
+    setConfirm(null);
+    setError(null);
     ensureSignedIn()
-      .then(() => joinInvite({ code }))
+      .then(() => joinInvite({ code, accept }))
       .then(({ gameId }) => {
-        track('invite joined');
+        track('invite joined', { sponsored: accept });
         registerForPush();
         router.replace({ pathname: '/online/[gameId]', params: { gameId } });
       })
-      .catch((e) => setError(errorText(e)));
-  }, [code, ready, offerApp]);
+      .catch((e) => {
+        const details = (e as { details?: { confirm?: boolean; cost?: number; hostName?: string | null } }).details;
+        if (details?.confirm) setConfirm({ cost: details.cost ?? 0, name: details.hostName || tr('inbox.aFriend') });
+        else setError(errorText(e));
+      });
+  };
+
+  useEffect(() => {
+    if (started.current || !code || !ready || offerApp) return;
+    started.current = true;
+    join(false);
+  }, [code, ready, offerApp]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <Screen sky="teal" scroll={false}>
@@ -46,7 +58,14 @@ export default function JoinScreen() {
         <View style={styles.badge}>
           <Icon name="friends" size={48} color="#FFF4E0" stroke={2} />
         </View>
-        {offerApp ? (
+        {confirm ? (
+          <>
+            <Text style={[styles.joining, { color: t.text }]}>{tr('join.confirmTitle', { name: confirm.name })}</Text>
+            <Text style={[styles.error, { color: t.muted }]}>{tr('join.confirmBody', { cost: confirm.cost })}</Text>
+            <Btn tone="gold" size="lg" label={tr('join.confirmPay', { cost: confirm.cost })} onPress={() => join(true)} />
+            <Btn tone="ghost" label={tr('join.confirmNo')} onPress={() => router.replace('/')} />
+          </>
+        ) : offerApp ? (
           <>
             <Text style={[styles.joining, { color: t.text }]}>{tr('join.getApp', { code })}</Text>
             <Btn

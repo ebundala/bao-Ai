@@ -1,7 +1,7 @@
-import { dailyReward, isProActive, type Invite, type OnlineGame } from '@bao/engine';
+import { type Announcement, dailyReward, isAppLink, isLive, isProActive, type Invite, type OnlineGame } from '@bao/engine';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { AppState, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { playSound } from '@/game/sound';
 import { variantInfo } from '@/game/variants';
@@ -10,8 +10,8 @@ import { track } from '@/monitoring/analytics';
 import { fonts } from '@/theme';
 import { Btn, drop, Icon } from '@/ui';
 import { useAccount } from './account';
-import { claimDailyBonus, declineInvite, errorText, requestRematch, watchActiveGames, watchChallenges, watchMyInvites, watchRecentFinished } from './api';
-import { addNews, markNewsRead, type News, removeNews, useNews } from './news';
+import { claimDailyBonus, declineInvite, errorText, requestRematch, watchActiveGames, watchAnnouncements, watchChallenges, watchMyInvites, watchRecentFinished } from './api';
+import { addNews, dismissAnnouncement, markAnnouncementsSeen, markNewsRead, type News, removeNews, useAnnouncementMarks, useNews } from './news';
 import { registerForPush } from './push';
 
 type Game = OnlineGame & { id: string };
@@ -40,6 +40,8 @@ export type InboxItem =
   | { key: string; kind: 'rematch'; game: Game }
   /** Today's daily bonus hasn't been claimed yet. */
   | { key: string; kind: 'daily'; reward: number; streak: number }
+  /** News from the admin portal (a discount, an event); pinned ones lead the list. */
+  | { key: string; kind: 'announcement'; announcement: Announcement; seen: boolean }
   /** Good news already done: coins from an ad, the daily bonus, a coin bag, Pro. */
   | { key: string; kind: 'news'; news: News };
 
@@ -134,8 +136,25 @@ export function useInbox(): { items: InboxItem[]; dismiss: (key: string) => void
   return { items: items.filter((i) => !dismissed.has(i.key)), dismiss };
 }
 
-/** Only things to do (and news not yet seen) count on the bell. */
-const counts = (i: InboxItem) => i.kind !== 'news' || !i.news.read;
+/** Live announcements, minus the ones dismissed here (pinned can't be), with whether they've been seen. */
+function useAnnouncements(): Extract<InboxItem, { kind: 'announcement' }>[] {
+  const { uid, online } = useAccount();
+  const marks = useAnnouncementMarks();
+  const [list, setList] = useState<Announcement[]>([]);
+  useEffect(() => {
+    if (!uid || !online) return;
+    return watchAnnouncements((all) => {
+      const now = Date.now();
+      setList(all.filter((a) => isLive(a, now)).sort((a, b) => b.startsAt - a.startsAt || b.createdAt - a.createdAt));
+    });
+  }, [uid, online]);
+  return list
+    .filter((a) => a.pinned || !marks.dismissed.includes(a.id))
+    .map((a) => ({ key: `announcement-${a.id}`, kind: 'announcement' as const, announcement: a, seen: marks.seen.includes(a.id) }));
+}
+
+/** Only things to do (and news or announcements not yet seen) count on the bell. */
+const counts = (i: InboxItem) => (i.kind === 'news' ? !i.news.read : i.kind === 'announcement' ? !i.seen : true);
 
 /** The bell beside the coins: a count of what's waiting, the list in a popup, and a chime for anything new. */
 export function InboxButton() {
@@ -143,7 +162,10 @@ export function InboxButton() {
   const { online } = useAccount();
   const { items: todo, dismiss } = useInbox();
   const news = useNews();
-  const items: InboxItem[] = [...todo, ...news.map((n) => ({ key: `news-${n.id}`, kind: 'news' as const, news: n }))];
+  const announcements = useAnnouncements();
+  const pinned = announcements.filter((i) => i.announcement.pinned);
+  const others = announcements.filter((i) => !i.announcement.pinned);
+  const items: InboxItem[] = [...pinned, ...todo, ...others, ...news.map((n) => ({ key: `news-${n.id}`, kind: 'news' as const, news: n }))];
   const [open, setOpen] = useState(false);
 
   // Chime once for each new game, challenge, rematch or good news (not the daily bonus: it's there every day).
@@ -156,8 +178,10 @@ export function InboxButton() {
 
   // Good news counts as seen once the list is open, including news that arrives while it's open.
   useEffect(() => {
-    if (open) markNewsRead();
-  }, [open, news]);
+    if (!open) return;
+    markNewsRead();
+    markAnnouncementsSeen(announcements.map((i) => i.announcement.id));
+  }, [open, news, announcements]);
 
   if (!online) return null;
   const count = items.filter(counts).length;
@@ -200,7 +224,13 @@ function InboxPanel({ open, items, onDismiss, onClose }: { open: boolean; items:
               <Row
                 key={item.key}
                 item={item}
-                onDismiss={() => (item.kind === 'news' ? removeNews(item.news.id) : onDismiss(item.key))}
+                onDismiss={() =>
+                  item.kind === 'news'
+                    ? removeNews(item.news.id)
+                    : item.kind === 'announcement'
+                      ? dismissAnnouncement(item.announcement.id)
+                      : onDismiss(item.key)
+                }
                 onDone={onClose}
               />
             ))}
@@ -235,7 +265,7 @@ function Row({ item, onDismiss, onDone }: { item: InboxItem; onDismiss: () => vo
     }
   };
 
-  let icon: 'play' | 'friends' | 'restart' | 'crown' | 'check' | 'close';
+  let icon: 'play' | 'friends' | 'restart' | 'crown' | 'check' | 'close' | 'bell' | 'shop';
   let title: string;
   let sub: string;
   let action: { label: string; onPress: () => void } | null;
@@ -260,9 +290,14 @@ function Row({ item, onDismiss, onDone }: { item: InboxItem; onDismiss: () => vo
       const { invite } = item;
       icon = 'friends';
       title = tr(invite.league ? 'inbox.leagueChallenge' : 'inbox.challenge', { name: invite.hostName || tr('inbox.aFriend') });
-      sub = invite.stake
-        ? tr('inbox.challengeStake', { variant: variantInfo(invite.variant).title, stake: invite.stake })
-        : variantInfo(invite.variant).title;
+      const game = variantInfo(invite.variant).title;
+      sub = !invite.stake
+        ? game
+        : invite.sponsor === 'host'
+          ? tr('inbox.sponsorHost', { variant: game })
+          : invite.sponsor === 'guest'
+            ? tr('inbox.sponsorGuest', { variant: game, cost: 2 * invite.stake })
+            : tr('inbox.challengeStake', { variant: game, stake: invite.stake });
       action = {
         label: tr('inbox.accept'),
         onPress: () => {
@@ -331,6 +366,26 @@ function Row({ item, onDismiss, onDone }: { item: InboxItem; onDismiss: () => vo
       canDismiss = false;
       break;
     }
+    case 'announcement': {
+      const a = item.announcement;
+      icon = a.link?.startsWith('/shop') ? 'shop' : 'bell';
+      hot = a.pinned || !item.seen;
+      title = a.title;
+      sub = a.body;
+      const link = a.link;
+      action = link
+        ? {
+            label: a.linkLabel || tr('inbox.open'),
+            onPress: () => {
+              onDone();
+              if (isAppLink(link)) router.push(link as '/shop');
+              else Linking.openURL(link).catch(() => {});
+            },
+          }
+        : null;
+      canDismiss = !a.pinned; // a campaign stays while it runs
+      break;
+    }
     case 'news': {
       icon = item.news.kind === 'pro' ? 'crown' : 'check';
       hot = !item.news.read;
@@ -349,7 +404,7 @@ function Row({ item, onDismiss, onDone }: { item: InboxItem; onDismiss: () => vo
       <View style={styles.text}>
         <Text style={[styles.title, hot && styles.hot, item.kind === 'news' && styles.newsTitle]} numberOfLines={3}>{done ?? title}</Text>
         {!done && (
-          <Text style={[styles.sub, error ? styles.error : null]} numberOfLines={2}>{error ?? sub}</Text>
+          <Text style={[styles.sub, error ? styles.error : null]} numberOfLines={item.kind === 'announcement' ? 4 : 2}>{error ?? sub}</Text>
         )}
       </View>
       {!done && canDismiss && <Btn tone="ghost" size="sm" icon="close" a11yLabel={dismissLabel} onPress={dismiss} />}

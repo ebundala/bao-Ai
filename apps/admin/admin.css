@@ -149,3 +149,11 @@ label.check { display: flex; align-items: center; gap: 8px; font-size: 14px; pad
 .setting.changed .input input { border-color: var(--gold); }
 .setting.changed label::after { content: ' • changed'; color: var(--gold); font-weight: 600; font-size: 12px; }
 .link { background: none; border: 0; padding: 0; color: var(--gold); cursor: pointer; font-size: 12px; text-decoration: underline; }
+
+/* Coin bags table */
+table.bags { width: 100%; border-collapse: collapse; margin: 10px 0; }
+table.bags th, table.bags td { text-align: left; padding: 10px 8px; border-top: 1px solid var(--line); }
+table.bags th { color: var(--muted); font-size: 13px; border-top: 0; }
+table.bags tr.off td { opacity: 0.6; }
+textarea, .settings select { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; color: var(--text); font: inherit; width: 100%; }
+.settings input[type='datetime-local'], .setting .input input, .settings input:not([type]) { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; color: var(--text); }

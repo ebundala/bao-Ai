@@ -1,4 +1,4 @@
-import type { Friend, VariantId } from '@bao/engine';
+import { type Friend, minStake, type Sponsor, type VariantId } from '@bao/engine';
 import { router, Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Switch, Text, TextInput, View } from 'react-native';
@@ -14,19 +14,20 @@ import { addNews } from '@/online/news';
 import { fonts, useTheme } from '@/theme';
 import { Body, Btn, Chip, field, Heading, Icon, Label, Panel, Screen } from '@/ui';
 import { Coin } from '@/components/Coin';
-import { useStake } from '@/components/Stake';
+import { SponsorPicker, useStake } from '@/components/Stake';
 
 export default function ProfileScreen() {
   const t = useTheme();
   const { coins: stakeCoins } = useStake();
   const { t: tr, setting, setLanguage } = useI18n();
-  const { uid, profile, wallet, online, auth, setPlayGames } = useAccount();
+  const { uid, profile, wallet, online, auth, setPlayGames, settings: gameSettings } = useAccount();
   const [stats, setStats] = useState(analyticsEnabled);
   const [name, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [friends, setFriends] = useState<Friend[]>([]);
   const [challengeVariant, setChallengeVariant] = useState<VariantId>(VARIANTS[0]!.id);
+  const [challengeSponsor, setChallengeSponsor] = useState<Sponsor>('each');
 
   useEffect(() => setDraft(profile?.name ?? ''), [profile?.name]);
   useEffect(() => (uid ? watchFriends(uid, setFriends) : undefined), [uid]);
@@ -137,7 +138,7 @@ export default function ProfileScreen() {
   // Creates an invite, notifies the friend, then waits for them on the invite screen.
   const challenge = (f: Friend) =>
     run(async () => {
-      const { code } = await challengeFriend({ uid: f.uid, variant: challengeVariant });
+      const { code } = await challengeFriend({ uid: f.uid, variant: challengeVariant, sponsor: challengeSponsor });
       router.push({ pathname: '/friends', params: { code, variant: challengeVariant } });
       return null;
     });
@@ -252,6 +253,8 @@ export default function ProfileScreen() {
                 <Chip key={v.id} label={v.title} on={v.id === challengeVariant} onPress={() => setChallengeVariant(v.id)} />
               ))}
             </View>
+            {/* Challenges are at the lowest table. */}
+            <SponsorPicker stake={minStake(gameSettings)} sponsor={challengeSponsor} onChange={setChallengeSponsor} />
             {friends.map((f) => (
               <View key={f.uid} style={styles.friendRow}>
                 <View style={styles.friendTile}>

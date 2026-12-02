@@ -57,6 +57,11 @@ const api = {
   upload: call('adminUploadTexture'),
   getSettings: call('adminGetSettings'),
   saveSettings: call('adminSaveSettings'),
+  listAnnouncements: call('adminListAnnouncements'),
+  saveAnnouncement: call('adminSaveAnnouncement'),
+  deleteAnnouncement: call('adminDeleteAnnouncement'),
+  pushAnnouncement: call('adminPushAnnouncement'),
+  coinBags: call('adminCoinBags'),
 };
 
 // ——— Small DOM helpers ———
@@ -162,6 +167,7 @@ async function loadBoards() {
 
 function render() {
   if (state.section === 'coins') return renderCoins();
+  if (state.section === 'announcements') return renderAnnouncements();
   if (state.section === 'settings') return renderSettings();
   renderBoards();
 }
@@ -645,20 +651,180 @@ async function saveSettings() {
 // ——— Coin bags (managed in the stores) ———
 
 function renderCoins() {
-  $('main').replaceChildren(
-    h('div', { className: 'bar' }, h('h1', {}, 'Coin bags')),
+  const main = $('main');
+  const intro = h(
+    'div',
+    { className: 'info' },
+    h('p', {}, 'Coin bags are real-money products: they’re created in the stores and RevenueCat, and listed here as RevenueCat has them. A bag is ', h('code', {}, 'coins_<number>'), '; the app shows the ones in the ', h('code', {}, 'coins'), ' offering, smallest first.'),
+    h('p', { className: 'muted' }, 'Test Store prices come from RevenueCat; Google Play and App Store prices are set in those stores’ consoles.'),
+  );
+  const list = h('div', { className: 'settings' }, h('p', { className: 'muted' }, 'Loading the bags from RevenueCat…'));
+  main.replaceChildren(h('div', { className: 'bar' }, h('h1', {}, 'Coin bags'), h('span', { className: 'spacer' }), h('button', { className: 'btn small', onClick: renderCoins }, 'Refresh')), list, intro);
+  api
+    .coinBags({})
+    .then(({ offering, bags }) => {
+      if (state.section !== 'coins') return;
+      if (!bags.length) return list.replaceChildren(h('p', { className: 'muted' }, 'RevenueCat has no coins_<number> products yet.'));
+      const money = (p) => new Intl.NumberFormat(undefined, { style: 'currency', currency: p.currency }).format(p.amount);
+      list.replaceChildren(
+        offering ? null : h('p', { className: 'error' }, 'There’s no “coins” offering in RevenueCat, so the app shows no bags.'),
+        h(
+          'table',
+          { className: 'bags' },
+          h('thead', {}, h('tr', {}, h('th', {}, 'Bag'), h('th', {}, 'Product'), h('th', {}, 'Store'), h('th', {}, 'Price'), h('th', {}, 'In the app'))),
+          h(
+            'tbody',
+            {},
+            bags.map((b) =>
+              h(
+                'tr',
+                { className: b.offered && !b.archived ? '' : 'off' },
+                h('td', {}, `${b.coins.toLocaleString()} coins`),
+                h('td', {}, h('code', {}, b.productId)),
+                h('td', {}, b.store),
+                h('td', {}, b.prices.length ? b.prices.map(money).join(', ') : h('span', { className: 'muted' }, b.storeType === 'test_store' ? 'no price' : 'set in the store')),
+                h('td', {}, b.archived ? h('span', { className: 'tag' }, 'Archived') : b.offered ? h('span', { className: 'tag green' }, 'Offered') : h('span', { className: 'tag' }, 'Not in offering')),
+              ),
+            ),
+          ),
+        ),
+      );
+    })
+    .catch((e) => list.replaceChildren(h('p', { className: 'error' }, errorText(e))));
+}
+
+// ——— Announcements ———
+
+const APP_LINKS = [
+  ['', 'No button'],
+  ['/shop', 'Shop: coin bags'],
+  ['/shop?tab=boards', 'Shop: boards'],
+  ['/online', 'Play online'],
+  ['/friends', 'Play with a friend'],
+  ['/leagues', 'Leagues'],
+  ['/leaderboard', 'Leaderboard'],
+  ['/profile', 'Profile (daily bonus)'],
+  ['/guide', 'How to play'],
+  ['web', 'A web page (https://…)'],
+];
+const blankAnnouncement = () => ({ id: null, title: '', body: '', link: '/shop', linkLabel: '', pinned: false, active: true, startsAt: null, endsAt: null, pushedAt: null });
+const toLocalInput = (ms) => (ms ? new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16) : '');
+const fromLocalInput = (v) => (v ? new Date(v).getTime() : null);
+
+async function renderAnnouncements() {
+  const main = $('main');
+  main.replaceChildren(h('p', { className: 'muted center' }, 'Loading announcements…'));
+  let list;
+  try {
+    list = (await api.listAnnouncements({})).announcements;
+  } catch (e) {
+    return main.replaceChildren(h('p', { className: 'error' }, errorText(e)));
+  }
+  if (state.section !== 'announcements') return;
+  const now = Date.now();
+  const live = (a) => a.active && a.startsAt <= now && (a.endsAt === null || now < a.endsAt);
+  main.replaceChildren(
+    h('div', { className: 'bar' }, h('h1', {}, 'Announcements'), h('span', { className: 'spacer' }), h('button', { className: 'btn primary', onClick: () => editAnnouncement(blankAnnouncement()) }, 'New announcement')),
+    h('div', { className: 'info' }, h('p', {}, 'Announcements show in every player’s notifications (the bell). Pinned ones stay at the top and can’t be dismissed while they run: use them for campaigns. A button can open a screen in the app, like the shop for a discount. You can also push one to every player with notifications on.')),
+    list.length
+      ? list.map((a) =>
+          h(
+            'div',
+            { className: 'board' + (live(a) ? '' : ' off') },
+            h(
+              'div',
+              {},
+              h('div', { className: 'head' }, h('h2', {}, a.title), a.pinned ? h('span', { className: 'tag gold' }, 'Pinned') : null, live(a) ? h('span', { className: 'tag green' }, 'Live') : h('span', { className: 'tag' }, a.active ? 'Scheduled / ended' : 'Off')),
+              h('p', {}, a.body),
+              h('p', { className: 'muted' }, a.link ? `Button: ${a.linkLabel || 'Open'} → ${a.link}` : 'No button'),
+              h('p', { className: 'muted' }, [a.startsAt ? `From ${new Date(a.startsAt).toLocaleString()}` : 'From now', a.endsAt ? ` until ${new Date(a.endsAt).toLocaleString()}` : ', no end', a.pushedAt ? ` · pushed ${new Date(a.pushedAt).toLocaleString()}` : ''].join('')),
+            ),
+            h(
+              'div',
+              { className: 'row', style: { display: 'flex', gap: '8px', alignItems: 'flex-start', flexWrap: 'wrap' } },
+              h('button', { className: 'btn small', onClick: () => editAnnouncement(a) }, 'Edit'),
+              h('button', { className: 'btn small', onClick: () => pushAnnouncement(a) }, 'Push to everyone'),
+              h('button', { className: 'btn small danger', onClick: () => deleteAnnouncement(a) }, 'Delete'),
+            ),
+          ),
+        )
+      : h('p', { className: 'muted' }, 'No announcements yet.'),
+  );
+}
+
+function editAnnouncement(a) {
+  const draft = { ...a, link: a.link ?? '' };
+  const isWeb = draft.link && !APP_LINKS.some(([v]) => v === draft.link);
+  let problems = [];
+  const main = $('main');
+  const field = (label, input, help) => h('div', { className: 'setting' }, h('div', {}, h('label', {}, label), help ? h('div', { className: 'help' }, help) : null), h('div', {}, input));
+  const text = (key, max, multiline) => {
+    const el = h(multiline ? 'textarea' : 'input', { value: draft[key] ?? '', maxLength: max, rows: multiline ? 3 : undefined, style: { width: '100%' }, onInput: (e) => (draft[key] = e.target.value) });
+    if (multiline) el.value = draft[key] ?? '';
+    return el;
+  };
+  const web = h('input', { value: isWeb ? draft.link : 'https://', style: { width: '100%' }, hidden: !isWeb, onInput: (e) => (draft.link = e.target.value) });
+  const linkSelect = h(
+    'select',
+    {
+      onChange: (e) => {
+        const v = e.target.value;
+        web.hidden = v !== 'web';
+        draft.link = v === 'web' ? web.value : v;
+      },
+    },
+    APP_LINKS.map(([v, label]) => h('option', { value: v, selected: isWeb ? v === 'web' : v === draft.link }, label)),
+  );
+  const check = (key, label) => h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: !!draft[key], onChange: (e) => (draft[key] = e.target.checked) }), label);
+  const when = (key) => h('input', { type: 'datetime-local', value: toLocalInput(draft[key]), onInput: (e) => (draft[key] = fromLocalInput(e.target.value)) });
+  const problemsBox = h('div');
+  const save = async () => {
+    try {
+      const payload = { id: draft.id ?? undefined, title: draft.title, body: draft.body, link: draft.link || null, linkLabel: draft.linkLabel || null, pinned: draft.pinned, active: draft.active, startsAt: draft.startsAt, endsAt: draft.endsAt };
+      await api.saveAnnouncement(payload);
+      toast('Announcement saved', 'ok');
+      renderAnnouncements();
+    } catch (e) {
+      problems = e?.details?.problems ?? [errorText(e)];
+      problemsBox.replaceChildren(h('div', { className: 'problems' }, h('strong', {}, 'Fix these first:'), h('ul', {}, problems.map((p) => h('li', {}, p)))));
+    }
+  };
+  main.replaceChildren(
+    h('div', { className: 'bar' }, h('h1', {}, a.id ? 'Edit announcement' : 'New announcement'), h('span', { className: 'spacer' }), h('button', { className: 'btn', onClick: renderAnnouncements }, 'Cancel'), h('button', { className: 'btn primary', onClick: save }, 'Save')),
+    problemsBox,
     h(
       'div',
-      { className: 'info' },
-      h('p', {}, 'Coin bags are real-money products, so they live in the stores rather than here:'),
-      h(
-        'ol',
-        {},
-        h('li', {}, 'Create an in-app product in Google Play Console (and App Store Connect) with an id like ', h('code', {}, 'coins_2500'), '. The number is how many coins it gives.'),
-        h('li', {}, 'In RevenueCat, add the product to the ', h('code', {}, 'coins'), ' offering.'),
-        h('li', {}, 'To stop selling a bag, remove it from the offering. Prices are set in the stores.'),
-      ),
-      h('p', { className: 'muted' }, 'The app lists the offering’s bags smallest first; no app update is needed.'),
+      { className: 'settings' },
+      field('Title', text('title', 80), 'Short, like “Weekend sale: coin bags 50% off”.'),
+      field('Message', text('body', 400, true), 'Shown under the title, and as the push notification’s text.'),
+      field('Button', h('div', {}, linkSelect, web), 'Where the button (and a tap on the push) takes the player.'),
+      field('Button label', text('linkLabel', 30), 'Optional, e.g. “Open the shop”.'),
+      field('Pinned', check('pinned', 'Keep at the top of the notifications; can’t be dismissed while it runs'), 'For campaigns.'),
+      field('Active', check('active', 'Show it'), 'Untick to take it down without deleting it.'),
+      field('Starts', when('startsAt'), 'Empty: straight away.'),
+      field('Ends', when('endsAt'), 'Empty: until you take it down.'),
     ),
   );
+}
+
+async function pushAnnouncement(a) {
+  if (!confirm(`Push “${a.title}” to every player with notifications on?`)) return;
+  try {
+    const { devices } = await api.pushAnnouncement({ id: a.id });
+    toast(`Pushed to ${devices} device${devices === 1 ? '' : 's'}`, 'ok');
+    renderAnnouncements();
+  } catch (e) {
+    toast(errorText(e), 'bad');
+  }
+}
+
+async function deleteAnnouncement(a) {
+  if (!confirm(`Delete “${a.title}”? It disappears from every player’s notifications.`)) return;
+  try {
+    await api.deleteAnnouncement({ id: a.id });
+    toast('Deleted', 'ok');
+    renderAnnouncements();
+  } catch (e) {
+    toast(errorText(e), 'bad');
+  }
 }
