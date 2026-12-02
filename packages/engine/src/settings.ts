@@ -41,13 +41,15 @@ export interface GameSettings {
   // Ads
   adsEveryGames: number;
   adsMinGapMinutes: number;
+  /** 1: invite pages offer Android visitors the app on Google Play (once it's live there). */
+  installPromptAndroid: number;
 }
 
 export type SettingKey = keyof GameSettings;
 
 export interface SettingSpec {
   key: SettingKey;
-  section: 'Coins' | 'Leagues' | 'Online play' | 'Chat' | 'Ads';
+  section: 'Coins' | 'Leagues' | 'Online play' | 'Chat' | 'Ads' | 'Invites';
   label: string;
   help: string;
   /** int / number: a single value; ints / fractions: a list (fractions are 0–1). */
@@ -93,6 +95,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   chatMaxPerGame: 100,
   adsEveryGames: 3,
   adsMinGapMinutes: 3,
+  installPromptAndroid: 0,
 };
 
 export const SETTINGS_SPEC: SettingSpec[] = [
@@ -127,6 +130,7 @@ export const SETTINGS_SPEC: SettingSpec[] = [
 
   { key: 'adsEveryGames', section: 'Ads', label: 'Ad between games every', help: 'Show an ad after this many finished games (never for Bao Pro). 0 turns these ads off.', type: 'int', min: 0, max: 50, unit: 'games' },
   { key: 'adsMinGapMinutes', section: 'Ads', label: 'Least time between ads', help: 'Never show ads between games closer together than this.', type: 'number', min: 0, max: 120, unit: 'minutes' },
+  { key: 'installPromptAndroid', section: 'Invites', label: 'Offer the app on Google Play', help: '1 shows Android visitors of an invite link a Get-it-on-Google-Play button first; the invite carries through the install, so a new player lands on that game. Leave at 0 until Bao is live on Google Play.', type: 'int', min: 0, max: 1 },
 ];
 
 const SPEC_BY_KEY = new Map(SETTINGS_SPEC.map((s) => [s.key, s]));

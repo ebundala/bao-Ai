@@ -32,6 +32,8 @@ export type AnalyticsEvent =
   | 'game finished'
   | 'online matched'
   | 'invite created'
+  | 'install prompt'
+  | 'install referrer'
   | 'invite joined'
   | 'board bought'
   // Coin economy: free coins handed out, to tune the streak and ad rewards.

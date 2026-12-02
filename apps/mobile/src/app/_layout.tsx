@@ -14,6 +14,7 @@ import { MonetizeProvider } from '@/monetize/context';
 import { trackScreen } from '@/monitoring/analytics';
 import { Sentry } from '@/monitoring/sentry';
 import { AccountProvider } from '@/online/account';
+import { useInstallReferrer } from '@/online/installReferrer';
 import { useNotificationRouting } from '@/online/notifications';
 import { isTurned } from '@/game/useBoardSizing';
 import { VARIANTS, variantInfo } from '@/game/variants';
@@ -42,6 +43,7 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 /** Opens the game a tapped notification points to; mounted with the navigator. */
 function NotificationRouting() {
   useNotificationRouting();
+  useInstallReferrer();
   return null;
 }
 

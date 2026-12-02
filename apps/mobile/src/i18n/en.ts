@@ -234,6 +234,9 @@ export const en = {
   'friends.badCode': 'Invite codes have 6 letters and numbers',
   'friends.message': 'Let’s play {game}! Join my game with code {code}: {link}',
   'join.title': 'Joining game',
+  'join.getApp': 'Get Bao to play this game (code {code}). The invite is kept: after installing, you go straight to it.',
+  'join.googlePlay': 'Get it on Google Play',
+  'join.inBrowser': 'Play in your browser instead',
   'join.joining': 'Joining game {code}…',
   'join.tryAnother': 'Try another code',
 

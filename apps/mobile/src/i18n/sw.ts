@@ -234,6 +234,9 @@ export const sw: Record<StringKey, string> = {
   'friends.badCode': 'Namba za mwaliko zina herufi na tarakimu 6',
   'friends.message': 'Tucheze {game}! Jiunge na mchezo wangu kwa namba {code}: {link}',
   'join.title': 'Unajiunga na mchezo',
+  'join.getApp': 'Pakua Bao ucheze mchezo huu (namba {code}). Mwaliko unahifadhiwa: ukishasakinisha, unaenda moja kwa moja.',
+  'join.googlePlay': 'Ipate kwenye Google Play',
+  'join.inBrowser': 'Cheza kwenye kivinjari badala yake',
   'join.joining': 'Unajiunga na mchezo {code}…',
   'join.tryAnother': 'Jaribu namba nyingine',
 

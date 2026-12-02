@@ -20,6 +20,18 @@ export function joinLink(code: string): string {
   return `${WEB_URL}/join/${code}`;
 }
 
+/** The app's Play Store page, carrying the invite through the install (Google Play install referrer). */
+export function playStoreLink(code: string): string {
+  return `https://play.google.com/store/apps/details?id=com.ebundala.bao&referrer=${encodeURIComponent(`invite=${code}`)}`;
+}
+
+/** The invite code a Play Store install referrer carries ("invite=ABC234", maybe among utm_ fields). */
+export function inviteFromReferrer(referrer: string | null | undefined): string | null {
+  if (!referrer) return null;
+  const m = /(?:^|&)invite=([A-Za-z0-9]{6})(?:&|$)/.exec(decodeURIComponent(referrer));
+  return m ? m[1]!.toUpperCase() : null;
+}
+
 export function inviteMessage(code: string, gameTitle: string): string {
   return t('friends.message', { game: gameTitle, code, link: joinLink(code) });
 }

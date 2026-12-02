@@ -1,11 +1,13 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import { useT } from '@/i18n';
 import { track } from '@/monitoring/analytics';
 import { errorText, joinInvite } from '@/online/api';
 import { ensureSignedIn } from '@/online/firebase';
+import { useAccount } from '@/online/account';
 import { registerForPush } from '@/online/push';
+import { playStoreLink } from '@/online/share';
 import { fonts, useTheme } from '@/theme';
 import { Btn, Icon, Screen } from '@/ui';
 
@@ -16,9 +18,16 @@ export default function JoinScreen() {
   const { code } = useLocalSearchParams<{ code: string }>();
   const [error, setError] = useState<string | null>(null);
   const started = useRef(false);
+  const { settings, settingsLive } = useAccount();
+  // Android visitors on the web: offer the app first (when it's live on Google Play), or the browser.
+  const androidWeb = Platform.OS === 'web' && typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+  const [inBrowser, setInBrowser] = useState(false);
+  const offerApp = androidWeb && !inBrowser && settings.installPromptAndroid === 1;
+  // On Android web, wait for the live settings before joining, so the offer isn't skipped.
+  const ready = !androidWeb || settingsLive || inBrowser;
 
   useEffect(() => {
-    if (started.current || !code) return;
+    if (started.current || !code || !ready || offerApp) return;
     started.current = true;
     ensureSignedIn()
       .then(() => joinInvite({ code }))
@@ -28,7 +37,7 @@ export default function JoinScreen() {
         router.replace({ pathname: '/online/[gameId]', params: { gameId } });
       })
       .catch((e) => setError(errorText(e)));
-  }, [code]);
+  }, [code, ready, offerApp]);
 
   return (
     <Screen sky="teal" scroll={false}>
@@ -37,7 +46,29 @@ export default function JoinScreen() {
         <View style={styles.badge}>
           <Icon name="friends" size={48} color="#FFF4E0" stroke={2} />
         </View>
-        {error ? (
+        {offerApp ? (
+          <>
+            <Text style={[styles.joining, { color: t.text }]}>{tr('join.getApp', { code })}</Text>
+            <Btn
+              tone="gold"
+              size="lg"
+              icon="play"
+              label={tr('join.googlePlay')}
+              onPress={() => {
+                track('install prompt', { choice: 'play' });
+                Linking.openURL(playStoreLink(code));
+              }}
+            />
+            <Btn
+              tone="ghost"
+              label={tr('join.inBrowser')}
+              onPress={() => {
+                track('install prompt', { choice: 'browser' });
+                setInBrowser(true);
+              }}
+            />
+          </>
+        ) : error ? (
           <>
             <Text style={[styles.error, { color: t.text }]}>{error}</Text>
             <Btn tone="gold" size="lg" label={tr('join.tryAnother')} onPress={() => router.replace('/friends')} />

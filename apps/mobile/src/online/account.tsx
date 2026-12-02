@@ -32,6 +32,8 @@ interface Account {
   boards: BoardDef[];
   /** The remote game settings: stakes, rewards, leagues, timers (edited in the admin portal). */
   settings: GameSettings;
+  /** The settings have arrived from the server this session (not just defaults or the saved copy). */
+  settingsLive: boolean;
 }
 
 const AccountContext = createContext<Account>({
@@ -44,6 +46,7 @@ const AccountContext = createContext<Account>({
   setPlayGames: () => {},
   boards: DEFAULT_BOARDS,
   settings: DEFAULT_SETTINGS,
+  settingsLive: false,
 });
 
 /** The last catalog seen, so boards added since the app shipped still draw while offline. */
@@ -62,6 +65,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [playGames, setPlayGames] = useState(false);
   const [boards, setBoards] = useState<BoardDef[]>(DEFAULT_BOARDS);
   const [settings, setSettings] = useState<GameSettings>(DEFAULT_SETTINGS);
+  const [settingsLive, setSettingsLive] = useState(false);
 
   useEffect(() => {
     let live = false;
@@ -75,6 +79,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     return watchSettings((s) => {
       live = true;
       setSettings(s);
+      setSettingsLive(true);
       AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(s)).catch(() => {});
     });
   }, [online]);
@@ -159,6 +164,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         setPlayGames,
         boards,
         settings,
+        settingsLive,
       }}>{children}</AccountContext.Provider>;
 }
 
