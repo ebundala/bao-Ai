@@ -80,7 +80,7 @@ const styles = StyleSheet.create({
   game: { fontFamily: fonts.black, fontSize: 13, letterSpacing: 1, textTransform: 'uppercase', textAlign: 'center' },
   card: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14, borderRadius: 22, borderWidth: 3, borderBottomWidth: 7 },
   cardOn: { backgroundColor: '#3D2466', borderColor: '#FFC93C', borderBottomColor: '#A35A00' },
-  cardOff: { backgroundColor: '#1F1239', borderColor: '#3A2260', borderBottomColor: '#0D0820' },
+  cardOff: { backgroundColor: '#1F1239', borderColor: '#3A2260', borderBottomColor: '#33205C' },
   face: { width: 84, height: 84, borderRadius: 22, borderWidth: 2, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   faceGlow: { position: 'absolute', width: 70, height: 70, borderRadius: 35, top: 4, opacity: 0.45 },
   cardText: { flex: 1, gap: 3 },

@@ -54,7 +54,7 @@ export default function GuideIndex() {
 const styles = StyleSheet.create({
   card: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14, borderRadius: 22, borderWidth: 2, borderBottomWidth: 6 },
   basics: { backgroundColor: '#FFC93C', borderColor: '#5A2E00', borderBottomColor: '#A35A00', minHeight: 104 },
-  game: { backgroundColor: '#2A1846', borderColor: '#4B2C78', borderBottomColor: '#0D0820', minHeight: 88 },
+  game: { backgroundColor: '#2A1846', borderColor: '#4B2C78', borderBottomColor: '#33205C', minHeight: 88 },
   badge: { width: 58, height: 58, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   badgeText: { fontFamily: fonts.display, fontSize: 22 },
   text: { flex: 1, gap: 2 },

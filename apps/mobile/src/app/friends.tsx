@@ -5,12 +5,12 @@ import { ActivityIndicator, StyleSheet, Text, TextInput, View } from 'react-nati
 import { VARIANTS, variantInfo } from '@/game/variants';
 import { useT } from '@/i18n';
 import { track } from '@/monitoring/analytics';
-import { cancelInvite, createInvite, errorText, watchInvite } from '@/online/api';
+import { cancelInvite, challengeFriend, createInvite, errorText, findPlayers, watchInvite } from '@/online/api';
 import { ensureSignedIn } from '@/online/firebase';
 import { registerForPush } from '@/online/push';
 import { shareInvite } from '@/online/share';
 import { fonts, useTheme } from '@/theme';
-import { Body, Btn, Chip, codeField, Heading, Panel, Screen } from '@/ui';
+import { Body, Btn, Chip, codeField, field, Heading, Panel, Screen } from '@/ui';
 import { SponsorPicker, StakeNote, useTable } from '@/components/Stake';
 import { useSettings } from '@/online/account';
 
@@ -31,6 +31,10 @@ export default function FriendsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [shared, setShared] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
+  // Find a player to challenge directly (by name, email or player id; their privacy decides).
+  const [search, setSearch] = useState('');
+  const [found, setFound] = useState<{ uid: string; name: string; friend: boolean }[] | null>(null);
+  const [searching, setSearching] = useState(false);
   const joined = useRef(false);
 
   // Wait for the friend to join, then go straight to the game.
@@ -61,6 +65,37 @@ export default function FriendsScreen() {
       const res = await createInvite({ variant, stake, sponsor });
       setCode(res.code);
       track('invite created', { variant, stake, sponsor });
+      registerForPush();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const find = async () => {
+    setSearching(true);
+    setError(null);
+    try {
+      await ensureSignedIn();
+      setFound((await findPlayers({ query: search })).players);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  // Challenge someone found: same game, table and who-pays as an invite; they get a push and see it in their bell.
+  const challenge = async (uid: string, name: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await challengeFriend({ uid, variant, stake, sponsor });
+      setCode(res.code);
+      setShared(tr('friends.challengeSent', { name }));
+      setFound(null);
+      track('invite created', { variant, stake, sponsor, direct: true });
       registerForPush();
     } catch (e) {
       setError(errorText(e));
@@ -129,6 +164,35 @@ export default function FriendsScreen() {
             </View>
             <SponsorPicker stake={stake} sponsor={sponsor} onChange={setSponsor} disabled={busy} />
             <Btn tone="gold" size="lg" label={tr(busy ? 'friends.creating' : 'friends.create')} disabled={busy} onPress={create} />
+            <Body muted style={{ textAlign: 'center' }}>{tr('friends.orFind')}</Body>
+            <View style={styles.searchRow}>
+              <TextInput
+                value={search}
+                onChangeText={setSearch}
+                placeholder={tr('friends.searchHint')}
+                placeholderTextColor={t.muted}
+                autoCapitalize="none"
+                autoCorrect={false}
+                returnKeyType="search"
+                onSubmitEditing={find}
+                style={[field, { flex: 1 }]}
+                accessibilityLabel={tr('friends.searchHint')}
+              />
+              <Btn tone="teal" size="md" icon="search" a11yLabel={tr('friends.search')} disabled={searching || search.trim().length < 2} onPress={find} />
+            </View>
+            {found && found.length === 0 && <Body muted style={{ textAlign: 'center' }}>{tr('friends.noneFound')}</Body>}
+            {found?.map((p) => (
+              <View key={p.uid} style={styles.player}>
+                <View style={styles.playerTile}>
+                  <Text style={styles.playerInitial}>{p.name.trim().charAt(0).toUpperCase() || '?'}</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text numberOfLines={1} style={[styles.playerName, { color: t.text }]}>{p.name}</Text>
+                  {p.friend && <Text style={[styles.playerNote, { color: t.teal }]}>{tr('friends.isFriend')}</Text>}
+                </View>
+                <Btn tone="gold" size="sm" label={tr('friends.challenge')} disabled={busy} onPress={() => challenge(p.uid, p.name)} />
+              </View>
+            ))}
           </>
         )}
       </Panel>
@@ -157,6 +221,12 @@ export default function FriendsScreen() {
 }
 
 const styles = StyleSheet.create({
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  player: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8, borderRadius: 14, backgroundColor: 'rgba(13,8,32,0.5)' },
+  playerTile: { width: 36, height: 36, borderRadius: 11, backgroundColor: '#2A1846', alignItems: 'center', justifyContent: 'center' },
+  playerInitial: { fontFamily: fonts.display, fontSize: 16, color: '#FFC93C' },
+  playerName: { fontFamily: fonts.black, fontSize: 15 },
+  playerNote: { fontFamily: fonts.bold, fontSize: 12 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   tiles: { flexDirection: 'row', gap: 6 },
   tile: {

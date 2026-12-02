@@ -33,6 +33,9 @@ import {
   parseBoards,
   PRO_ENTITLEMENT,
   SHOP_CONFIG,
+  INVITABLE,
+  Invitable,
+  nameKey,
   COINS_OFFERING,
   coinsForProduct,
   ANNOUNCEMENTS,
@@ -78,6 +81,7 @@ import {
 } from './progress';
 import { ChatMeta, prepareChat } from './chat';
 import { invitePreview, withPreview } from './preview';
+import { canReach, countSearch, parsePlayerQuery } from './players';
 import { variants } from '@bao/engine';
 import {
   cancelLeague,
@@ -174,7 +178,9 @@ const leaguePrize = (league: League | null, uid: string) => (league?.status === 
 /** Read a profile inside a transaction, falling back to a fresh default. */
 async function readProfile(tx: Transaction, uid: string): Promise<Profile> {
   const snap = await tx.get(profileRef(uid));
-  return snap.exists ? (snap.data() as Profile) : defaultProfile(uid, Date.now());
+  const p = snap.exists ? (snap.data() as Profile) : defaultProfile(uid, Date.now());
+  // Keep the search key in step with the name (saved with the profile's next write).
+  return { ...p, nameKey: nameKey(p.name) };
 }
 
 async function readWallet(tx: Transaction, uid: string): Promise<Wallet> {
@@ -586,7 +592,7 @@ export const setName = onCall({ region: REGION }, (req) =>
     const name = validateName((req.data ?? {}).name);
     await db.runTransaction(async (tx) => {
       const profile = await readProfile(tx, uid);
-      tx.set(profileRef(uid), { ...profile, name });
+      tx.set(profileRef(uid), { ...profile, name, nameKey: nameKey(name) });
     });
     return { name };
   }),
@@ -865,7 +871,12 @@ export const challengeFriend = onCall({ region: REGION }, (req) =>
     const { uid: other, variant } = (req.data ?? {}) as Record<string, unknown>;
     if (typeof other !== 'string' || !other) throw new HttpsError('invalid-argument', 'uid is required');
     if (!isVariant(variant)) throw new HttpsError('invalid-argument', 'Unknown variant');
-    if (!(await friendRef(uid, other).get()).exists) throw new HttpsError('permission-denied', 'Add them as a friend first');
+    // Their privacy setting decides: everyone (the default), friends only, or no one.
+    const [target, friend] = await Promise.all([profileRef(other).get(), friendRef(other, uid).get()]);
+    if (!target.exists) throw new HttpsError('not-found', 'No such player');
+    if (!canReach((target.data() as Profile).invitable, friend.exists, other === uid)) {
+      throw new HttpsError('permission-denied', 'They aren’t taking challenges from you right now');
+    }
     const stake = stakeOf(req.data as Record<string, unknown>);
     const sponsor = sponsorOf(req.data as Record<string, unknown>);
     const { host } = stakeShares(stake, sponsor);
@@ -1380,4 +1391,58 @@ export const adminCoinBags = onCall({ region: REGION, secrets: [revenuecatSecret
   priced.sort((a, b) => a.coins - b.coins || a.store.localeCompare(b.store));
   return { offering: coinsOffering ? COINS_OFFERING : null, bags: priced };
 });
+
+// ——— Finding players ———
+
+/**
+ * Search for players to challenge: by name (the start of it), exact email, or player id.
+ * Only players whose privacy setting lets this player reach them come back, never emails,
+ * and each player gets a limited number of searches an hour.
+ */
+export const findPlayers = onCall({ region: REGION }, (req) =>
+  guard(async () => {
+    const uid = uidOf(req);
+    const q = parsePlayerQuery((req.data ?? {}).query);
+    if (!q) throw new HttpsError('invalid-argument', 'Type a name, an email or a player id');
+    const userRef = db.collection('users').doc(uid);
+    await db.runTransaction(async (tx) => {
+      const next = countSearch((await tx.get(userRef)).data(), Date.now());
+      if (!next) throw new HttpsError('resource-exhausted', 'Too many searches: try again in a while');
+      tx.set(userRef, next, { merge: true });
+    });
+    let candidates: { uid: string; profile: Profile }[] = [];
+    if (q.kind === 'email') {
+      const user = await getAuth().getUserByEmail(q.email).catch(() => null);
+      const snap = user ? await profileRef(user.uid).get() : null;
+      if (snap?.exists) candidates = [{ uid: snap.id, profile: snap.data() as Profile }];
+    } else if (q.kind === 'id') {
+      const snap = await profileRef(q.uid).get();
+      if (snap.exists) candidates = [{ uid: snap.id, profile: snap.data() as Profile }];
+    } else {
+      const snap = await db.collection('profiles').where('nameKey', '>=', q.key).where('nameKey', '<', `${q.key}\uf8ff`).limit(25).get();
+      candidates = snap.docs.map((d) => ({ uid: d.id, profile: d.data() as Profile }));
+    }
+    const friendSnaps = await Promise.all(candidates.map((c) => friendRef(c.uid, uid).get()));
+    const players = candidates
+      .map((c, i) => ({ ...c, friend: friendSnaps[i]!.exists }))
+      .filter((c) => canReach(c.profile.invitable, c.friend, c.uid === uid))
+      .slice(0, 10)
+      .map((c) => ({ uid: c.uid, name: c.profile.name, friend: c.friend }));
+    return { players };
+  }),
+);
+
+/** The player's own privacy setting: who may find and challenge them. */
+export const setPrivacy = onCall({ region: REGION }, (req) =>
+  guard(async () => {
+    const uid = uidOf(req);
+    const invitable = (req.data ?? {}).invitable;
+    if (!INVITABLE.includes(invitable as Invitable)) throw new HttpsError('invalid-argument', 'Pick everyone, friends or no one');
+    await db.runTransaction(async (tx) => {
+      const profile = await readProfile(tx, uid);
+      tx.set(profileRef(uid), { ...profile, invitable });
+    });
+    return { invitable };
+  }),
+);
 

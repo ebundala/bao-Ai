@@ -8,8 +8,10 @@ import { useSyncExternalStore } from 'react';
 export interface News {
   id: string;
   text: string;
-  /** What kind of good news, for its icon. */
-  kind: 'coins' | 'daily' | 'pro';
+  /** What kind of news, for its icon ('info': something to know, like a new setting). */
+  kind: 'coins' | 'daily' | 'pro' | 'info';
+  /** An app screen to open from it (e.g. '/profile'). */
+  link?: string;
   at: number;
   read: boolean;
 }
@@ -33,9 +35,9 @@ AsyncStorage.getItem(KEY)
   .catch(() => {});
 
 /** Adds good news to the top of the list (unread). */
-export function addNews(kind: News['kind'], text: string): void {
+export function addNews(kind: News['kind'], text: string, link?: string): void {
   const at = Date.now();
-  items = [{ id: `${at}-${Math.random().toString(36).slice(2, 7)}`, text, kind, at, read: false }, ...items].slice(0, MAX);
+  items = [{ id: `${at}-${Math.random().toString(36).slice(2, 7)}`, text, kind, at, read: false, ...(link ? { link } : {}) }, ...items].slice(0, MAX);
   save();
   emit();
 }
@@ -115,4 +117,13 @@ const subscribeMarks = (l: () => void) => {
 
 export function useAnnouncementMarks(): Marks {
   return useSyncExternalStore(subscribeMarks, () => marks, () => marks);
+}
+
+const PRIVACY_NOTICE_KEY = 'bao.privacyNotice';
+
+/** Once per device: tell the player they can be found and challenged, and where to choose who can. */
+export async function noticePrivacyOnce(text: string): Promise<void> {
+  if (await AsyncStorage.getItem(PRIVACY_NOTICE_KEY)) return;
+  await AsyncStorage.setItem(PRIVACY_NOTICE_KEY, '1');
+  addNews('info', text, '/profile');
 }

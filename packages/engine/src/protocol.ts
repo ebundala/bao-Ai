@@ -103,8 +103,19 @@ export interface Invite {
 export const START_RATING = 1200;
 
 /** Document at profiles/{uid}: public to signed-in players. */
+/** Who may find a player by search and challenge them directly. */
+export type Invitable = 'everyone' | 'friends' | 'none';
+export const INVITABLE: readonly Invitable[] = ['everyone', 'friends', 'none'];
+
+/** A name as search compares it: lower case, single spaces. */
+export const nameKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, ' ');
+
 export interface Profile {
   name: string;
+  /** nameKey(name), for search by name (set whenever the profile is saved). */
+  nameKey?: string;
+  /** Who may find and challenge this player directly (everyone when missing). */
+  invitable?: Invitable;
   /** Elo per variant; absent until the first rated game. */
   ratings: Partial<Record<VariantId, number>>;
   stats: Partial<Record<VariantId, { played: number; won: number; drawn: number }>>;

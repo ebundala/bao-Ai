@@ -182,7 +182,7 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderBottomWidth: 6,
     borderColor: '#3A2260',
-    borderBottomColor: '#0D0820',
+    borderBottomColor: '#33205C',
     backgroundColor: '#1F1239',
   },
   leagueOn: { borderColor: '#FFC93C', backgroundColor: '#2E1A52' },

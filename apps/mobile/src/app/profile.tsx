@@ -1,4 +1,4 @@
-import { type Friend, minStake, type Sponsor, type VariantId } from '@bao/engine';
+import { type Friend, type Invitable, minStake, type Sponsor, type VariantId } from '@bao/engine';
 import { router, Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Switch, Text, TextInput, View } from 'react-native';
@@ -9,7 +9,8 @@ import { useAccount } from '@/online/account';
 import { googleAvailable, linkGoogle, signOutAccount, switchToGoogle } from '@/online/link';
 import { connectPlayGames, playGamesAvailable } from '@/online/playGames';
 import { confirm } from '@/ui/confirm';
-import { challengeFriend, claimDailyBonus, errorText, removeFriend, setName, watchFriends } from '@/online/api';
+import { challengeFriend, claimDailyBonus, errorText, removeFriend, setName, setPrivacy, watchFriends } from '@/online/api';
+import * as Clipboard from 'expo-clipboard';
 import { addNews } from '@/online/news';
 import { fonts, useTheme } from '@/theme';
 import { Body, Btn, Chip, field, Heading, Icon, Label, Panel, Screen } from '@/ui';
@@ -28,6 +29,16 @@ export default function ProfileScreen() {
   const [friends, setFriends] = useState<Friend[]>([]);
   const [challengeVariant, setChallengeVariant] = useState<VariantId>(VARIANTS[0]!.id);
   const [challengeSponsor, setChallengeSponsor] = useState<Sponsor>('each');
+  // Shown as chosen straight away; the server's copy follows through the profile.
+  const [privacyPick, setPrivacyPick] = useState<Invitable | null>(null);
+  const invitable: Invitable = privacyPick ?? profile?.invitable ?? 'everyone';
+  const changePrivacy = (value: Invitable) => {
+    setPrivacyPick(value);
+    setPrivacy({ invitable: value }).catch((e) => {
+      setPrivacyPick(null);
+      setMessage(errorText(e));
+    });
+  };
 
   useEffect(() => setDraft(profile?.name ?? ''), [profile?.name]);
   useEffect(() => (uid ? watchFriends(uid, setFriends) : undefined), [uid]);
@@ -65,6 +76,30 @@ export default function ProfileScreen() {
             }}
           />
         </View>
+      )}
+      {online && uid && (
+        <>
+          {/* Direct challenges: who may find this player by search and challenge them. */}
+          <Label>{tr('privacy.title')}</Label>
+          <View style={styles.segment} accessibilityRole="radiogroup">
+            {(['everyone', 'friends', 'none'] as Invitable[]).map((value) => (
+              <Chip key={value} label={tr(`privacy.${value}`)} on={invitable === value} onPress={() => changePrivacy(value)} />
+            ))}
+          </View>
+          <Body muted>{tr('privacy.help')}</Body>
+          <View style={styles.switchRow}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Body>{tr('profile.playerId')}</Body>
+              <Body muted selectable>{uid}</Body>
+            </View>
+            <Btn
+              tone="plum"
+              size="sm"
+              label={tr('profile.copyId')}
+              onPress={() => Clipboard.setStringAsync(uid).then(() => setMessage(tr('profile.idCopied')))}
+            />
+          </View>
+        </>
       )}
     </Panel>
   );
@@ -283,7 +318,7 @@ export default function ProfileScreen() {
 const styles = StyleSheet.create({
   offline: { alignItems: 'center', paddingVertical: 24 },
   nameCard: { flexDirection: 'row', alignItems: 'flex-end', gap: 12 },
-  portrait: { width: 68, height: 68, borderRadius: 20, backgroundColor: '#F59A0B', borderBottomWidth: 5, borderBottomColor: '#8A3F0B', alignItems: 'center', justifyContent: 'center' },
+  portrait: { width: 68, height: 68, borderRadius: 20, backgroundColor: '#F59A0B', alignItems: 'center', justifyContent: 'center' },
   portraitInner: { width: 58, height: 58, borderRadius: 16, backgroundColor: '#2A1846', alignItems: 'center', justifyContent: 'center' },
   initial: { fontFamily: fonts.display, fontSize: 30, color: '#FFC93C' },
   nameInput: { fontFamily: fonts.display, fontSize: 18, minHeight: 46 },

@@ -1,5 +1,5 @@
-import { type Announcement, ANNOUNCEMENTS, parseAnnouncement, type BoardDef, type ChatMessage, type GameSettings, parseSettings, SETTINGS_CONFIG, type Friend, type Invite, type League, type Move, type OnlineGame, parseBoards, type Profile, type QuickChat, SHOP_CONFIG, type Sponsor, type ThemeId, type Ticket, type VariantId, type Wallet } from '@bao/engine';
-import { collection, doc, getDocs, limit, limitToLast, onSnapshot, orderBy, query, where } from 'firebase/firestore';
+import { type Announcement, ANNOUNCEMENTS, parseAnnouncement, type BoardDef, type ChatMessage, type GameSettings, parseSettings, SETTINGS_CONFIG, type Friend, type Invitable, type Invite, type League, type Move, type OnlineGame, parseBoards, type Profile, type QuickChat, SHOP_CONFIG, type Sponsor, type ThemeId, type Ticket, type VariantId, type Wallet } from '@bao/engine';
+import { collection, doc, getDoc, getDocs, limit, limitToLast, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { t } from '@/i18n';
 import { firebase } from './firebase';
@@ -38,7 +38,11 @@ export const buyTheme = call<{ theme: ThemeId }, { coins: number; equipped: Them
 export const equipTheme = call<{ theme: ThemeId }, { equipped: ThemeId }>('equipTheme');
 export const addFriend = call<{ gameId: string }, Friend>('addFriend');
 export const removeFriend = call<{ uid: string }, { ok: true }>('removeFriend');
-export const challengeFriend = call<{ uid: string; variant: VariantId; sponsor?: Sponsor }, { code: string }>('challengeFriend');
+export const challengeFriend = call<{ uid: string; variant: VariantId; stake?: number; sponsor?: Sponsor }, { code: string }>('challengeFriend');
+/** Players this player may challenge, by name, email or player id (never returns emails). */
+export const findPlayers = call<{ query: string }, { players: { uid: string; name: string; friend: boolean }[] }>('findPlayers');
+/** Who may find and challenge this player directly. */
+export const setPrivacy = call<{ invitable: Invitable }, { invitable: Invitable }>('setPrivacy');
 
 export function watchProfile(uid: string, cb: (p: Profile | null) => void) {
   return onSnapshot(doc(firebase().db, 'profiles', uid), (s) => cb((s.data() as Profile) ?? null), () => cb(null));
@@ -90,6 +94,16 @@ export async function fetchLeaderboard(variant: VariantId, max = 50): Promise<Le
     const p = d.data() as Profile;
     return { uid: d.id, name: p.name, rating: p.ratings[variant] ?? 0, played: p.stats[variant]?.played ?? 0 };
   });
+}
+
+/** An invite this player may read (a challenge addressed to them, or their own); null otherwise. */
+export async function getInvite(code: string): Promise<Invite | null> {
+  try {
+    const snap = await getDoc(doc(firebase().db, 'invites', code));
+    return snap.exists() ? (snap.data() as Invite) : null;
+  } catch {
+    return null; // someone else's open invite: not readable, which is fine
+  }
 }
 
 export function watchInvite(code: string, cb: (i: Invite | null) => void, onError: (e: Error) => void) {

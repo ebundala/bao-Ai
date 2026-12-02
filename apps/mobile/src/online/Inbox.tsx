@@ -11,7 +11,7 @@ import { fonts } from '@/theme';
 import { Btn, drop, Icon } from '@/ui';
 import { useAccount } from './account';
 import { claimDailyBonus, declineInvite, errorText, requestRematch, watchActiveGames, watchAnnouncements, watchChallenges, watchMyInvites, watchRecentFinished } from './api';
-import { addNews, dismissAnnouncement, markAnnouncementsSeen, markNewsRead, type News, removeNews, useAnnouncementMarks, useNews } from './news';
+import { addNews, dismissAnnouncement, noticePrivacyOnce, markAnnouncementsSeen, markNewsRead, type News, removeNews, useAnnouncementMarks, useNews } from './news';
 import { registerForPush } from './push';
 
 type Game = OnlineGame & { id: string };
@@ -46,6 +46,21 @@ export type InboxItem =
   | { key: string; kind: 'news'; news: News };
 
 /**
+ * Bumps whenever the app comes back to the foreground, so the lookups restart: one that failed
+ * (offline, or a moment before the server allowed it) would otherwise stay empty until a restart.
+ */
+function useWake(): number {
+  const [wake, setWake] = useState(0);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') setWake((n) => n + 1);
+    });
+    return () => sub.remove();
+  }, []);
+  return wake;
+}
+
+/**
  * Everything that needs the player, in one list: games in progress (their move first),
  * challenges, rematch requests and the daily bonus.
  */
@@ -60,21 +75,7 @@ export function useInbox(): { items: InboxItem[]; dismiss: (key: string) => void
   // Read once per screen: close enough for daily and expiry checks (the server has the final say).
   const [now] = useState(() => Date.now());
 
-  // Coming back to the app restarts the lookups: one that failed (offline, or a moment
-  // before the server was ready) would otherwise stay empty until the app restarts.
-  const [wake, setWake] = useState(0);
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') setWake((n) => n + 1);
-    });
-    return () => sub.remove();
-  }, []);
-
-  // Challenges and rematches arrive as pushes too: register this device once signed in, if
-  // the player already allowed notifications (opening the bell asks).
-  useEffect(() => {
-    if (uid && online) registerForPush({ ask: false });
-  }, [uid, online]);
+  const wake = useWake();
 
   useEffect(() => {
     if (!uid || !online) return;
@@ -141,13 +142,14 @@ function useAnnouncements(): Extract<InboxItem, { kind: 'announcement' }>[] {
   const { uid, online } = useAccount();
   const marks = useAnnouncementMarks();
   const [list, setList] = useState<Announcement[]>([]);
+  const wake = useWake();
   useEffect(() => {
     if (!uid || !online) return;
     return watchAnnouncements((all) => {
       const now = Date.now();
       setList(all.filter((a) => isLive(a, now)).sort((a, b) => b.startsAt - a.startsAt || b.createdAt - a.createdAt));
     });
-  }, [uid, online]);
+  }, [uid, online, wake]);
   return list
     .filter((a) => a.pinned || !marks.dismissed.includes(a.id))
     .map((a) => ({ key: `announcement-${a.id}`, kind: 'announcement' as const, announcement: a, seen: marks.seen.includes(a.id) }));
@@ -175,6 +177,12 @@ export function InboxButton() {
     fresh.forEach((k) => announced.add(k));
     if (fresh.length > 0) playSound('notify');
   }, [keys]);
+
+  // Once: players can now be found and challenged directly; the notice links to the setting.
+  const { uid, online: signedIn } = useAccount();
+  useEffect(() => {
+    if (uid && signedIn) noticePrivacyOnce(tr('privacy.notice')).catch(() => {});
+  }, [uid, signedIn, tr]);
 
   // Good news counts as seen once the list is open, including news that arrives while it's open.
   useEffect(() => {
@@ -270,6 +278,8 @@ function Row({ item, onDismiss, onDone }: { item: InboxItem; onDismiss: () => vo
   let sub: string;
   let action: { label: string; onPress: () => void } | null;
   let canDismiss = true;
+  /** A small line under the text (when an announcement was posted). */
+  let meta: string | null = null;
   let dismiss = onDismiss;
   let dismissLabel = tr('inbox.dismiss');
   let hot = false;
@@ -302,7 +312,8 @@ function Row({ item, onDismiss, onDone }: { item: InboxItem; onDismiss: () => vo
         label: tr('inbox.accept'),
         onPress: () => {
           onDone();
-          router.push({ pathname: '/join/[code]', params: { code: invite.code } });
+          // Already seen here (with who pays): join straight away.
+          router.push({ pathname: '/join/[code]', params: { code: invite.code, go: '1' } });
         },
       };
       // ✕ turns the challenge down, so the challenger isn't left waiting.
@@ -372,6 +383,8 @@ function Row({ item, onDismiss, onDone }: { item: InboxItem; onDismiss: () => vo
       hot = a.pinned || !item.seen;
       title = a.title;
       sub = a.body;
+      // Posted when it went live (its start), or when it was written if it started at once.
+      meta = ago(a.startsAt > a.createdAt ? a.startsAt : a.createdAt, tr);
       const link = a.link;
       action = link
         ? {
@@ -387,11 +400,21 @@ function Row({ item, onDismiss, onDone }: { item: InboxItem; onDismiss: () => vo
       break;
     }
     case 'news': {
-      icon = item.news.kind === 'pro' ? 'crown' : 'check';
+      icon = item.news.kind === 'pro' ? 'crown' : item.news.kind === 'info' ? 'bell' : 'check';
       hot = !item.news.read;
       title = item.news.text;
       sub = ago(item.news.at, tr);
-      action = null;
+      const link = item.news.link;
+      action =
+        link && isAppLink(link)
+          ? {
+              label: tr('inbox.open'),
+              onPress: () => {
+                onDone();
+                router.push(link as '/profile');
+              },
+            }
+          : null;
       break;
     }
   }
@@ -406,6 +429,7 @@ function Row({ item, onDismiss, onDone }: { item: InboxItem; onDismiss: () => vo
         {!done && (
           <Text style={[styles.sub, error ? styles.error : null]} numberOfLines={item.kind === 'announcement' ? 4 : 2}>{error ?? sub}</Text>
         )}
+        {!done && meta && <Text style={styles.meta}>{meta}</Text>}
       </View>
       {!done && canDismiss && <Btn tone="ghost" size="sm" icon="close" a11yLabel={dismissLabel} onPress={dismiss} />}
       {!done && action && <Btn tone="gold" size="sm" label={action.label} disabled={busy} onPress={action.onPress} />}
@@ -482,4 +506,5 @@ const styles = StyleSheet.create({
   newsTitle: { fontFamily: fonts.black, fontSize: 14 },
   sub: { fontFamily: fonts.bold, fontSize: 13, color: '#C9B6E8' },
   error: { color: '#FF6B6B' },
+  meta: { fontFamily: fonts.bold, fontSize: 12, color: '#8E7AB5' },
 });

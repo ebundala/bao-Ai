@@ -35,6 +35,7 @@ export type AnalyticsEvent =
   | 'install prompt'
   | 'install referrer'
   | 'invite joined'
+  | 'invite declined'
   | 'board bought'
   // Coin economy: free coins handed out, to tune the streak and ad rewards.
   | 'ad reward'

@@ -3,8 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import { useT } from '@/i18n';
 import { track } from '@/monitoring/analytics';
-import { errorText, joinInvite } from '@/online/api';
+import { declineInvite, errorText, getInvite, joinInvite } from '@/online/api';
 import { ensureSignedIn } from '@/online/firebase';
+import { type Invite } from '@bao/engine';
+import { variantInfo } from '@/game/variants';
 import { useAccount } from '@/online/account';
 import { registerForPush } from '@/online/push';
 import { playStoreLink } from '@/online/share';
@@ -15,7 +17,8 @@ import { Btn, Icon, Screen } from '@/ui';
 export default function JoinScreen() {
   const t = useTheme();
   const tr = useT();
-  const { code } = useLocalSearchParams<{ code: string }>();
+  // `go`: the bell's Accept, where the player already saw the challenge (and who pays).
+  const { code, go } = useLocalSearchParams<{ code: string; go?: string }>();
   const [error, setError] = useState<string | null>(null);
   const started = useRef(false);
   const { settings, settingsLive } = useAccount();
@@ -29,10 +32,12 @@ export default function JoinScreen() {
   // The host asked this player to cover both stakes: they say yes before any coins move.
   const [confirm, setConfirm] = useState<{ cost: number; name: string } | null>(null);
   const join = (accept: boolean) => {
-    setConfirm(null);
-    setError(null);
     ensureSignedIn()
-      .then(() => joinInvite({ code, accept }))
+      .then(() => {
+        setConfirm(null);
+        setError(null);
+        return joinInvite({ code, accept });
+      })
       .then(({ gameId }) => {
         track('invite joined', { sponsored: accept });
         registerForPush();
@@ -45,11 +50,33 @@ export default function JoinScreen() {
       });
   };
 
+  // A challenge addressed to this player (opened from its push): show it first, to accept or decline.
+  const [review, setReview] = useState<Invite | null>(null);
   useEffect(() => {
     if (started.current || !code || !ready || offerApp) return;
     started.current = true;
-    join(false);
+    if (go === '1') return join(true);
+    ensureSignedIn()
+      .then(async (uid) => {
+        const invite = await getInvite(code);
+        if (invite && invite.guest === uid && !invite.gameId && !invite.declinedAt) setReview(invite);
+        else join(false);
+      })
+      .catch((e) => setError(errorText(e)));
   }, [code, ready, offerApp]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const decline = () => {
+    declineInvite({ code }).catch(() => {});
+    track('invite declined');
+    router.replace('/');
+  };
+  const reviewLine = (i: Invite) => {
+    const game = variantInfo(i.variant).title;
+    if (!i.stake) return game;
+    if (i.sponsor === 'host') return tr('inbox.sponsorHost', { variant: game });
+    if (i.sponsor === 'guest') return tr('inbox.sponsorGuest', { variant: game, cost: 2 * i.stake });
+    return tr('inbox.challengeStake', { variant: game, stake: i.stake });
+  };
 
   return (
     <Screen sky="teal" scroll={false}>
@@ -58,7 +85,24 @@ export default function JoinScreen() {
         <View style={styles.badge}>
           <Icon name="friends" size={48} color="#FFF4E0" stroke={2} />
         </View>
-        {confirm ? (
+        {review ? (
+          <>
+            <Text style={[styles.joining, { color: t.text }]}>
+              {tr(review.league ? 'inbox.leagueChallenge' : 'inbox.challenge', { name: review.hostName || tr('inbox.aFriend') })}
+            </Text>
+            <Text style={[styles.error, { color: t.muted }]}>{reviewLine(review)}</Text>
+            <Btn
+              tone="gold"
+              size="lg"
+              label={review.sponsor === 'guest' && review.stake ? tr('join.confirmPay', { cost: 2 * review.stake }) : tr('inbox.accept')}
+              onPress={() => {
+                setReview(null);
+                join(true);
+              }}
+            />
+            <Btn tone="ghost" label={tr('inbox.decline')} onPress={decline} />
+          </>
+        ) : confirm ? (
           <>
             <Text style={[styles.joining, { color: t.text }]}>{tr('join.confirmTitle', { name: confirm.name })}</Text>
             <Text style={[styles.error, { color: t.muted }]}>{tr('join.confirmBody', { cost: confirm.cost })}</Text>
