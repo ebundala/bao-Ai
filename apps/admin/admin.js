@@ -667,7 +667,7 @@ function renderCoins() {
       if (!bags.length) return list.replaceChildren(h('p', { className: 'muted' }, 'RevenueCat has no coins_<number> products yet.'));
       const money = (p) => new Intl.NumberFormat(undefined, { style: 'currency', currency: p.currency }).format(p.amount);
       list.replaceChildren(
-        offering ? null : h('p', { className: 'error' }, 'There’s no “coins” offering in RevenueCat, so the app shows no bags.'),
+        ...(offering ? [] : [h('p', { className: 'error' }, 'There’s no “coins” offering in RevenueCat, so the app shows no bags.')]),
         h(
           'table',
           { className: 'bags' },
@@ -707,7 +707,22 @@ const APP_LINKS = [
   ['/guide', 'How to play'],
   ['web', 'A web page (https://…)'],
 ];
-const blankAnnouncement = () => ({ id: null, title: '', body: '', link: '/shop', linkLabel: '', pinned: false, active: true, startsAt: null, endsAt: null, pushedAt: null });
+const blankAnnouncement = () => ({ id: null, title: '', body: '', link: '/shop', linkLabel: '', pinned: false, active: true, startsAt: null, endsAt: null, pushedAt: null, reward: null });
+const TASK_KINDS = [
+  ['play', 'Finish online games'],
+  ['win', 'Win online games'],
+  ['friend', 'Play friends (invite or challenge)'],
+  ['ad', 'Watch rewarded ads'],
+  ['daily', 'Claim the daily bonus'],
+];
+const GAMES = [
+  ['', 'Any game'],
+  ['bao-kiswahili', 'Bao la Kiswahili'],
+  ['bao-kujifunza', 'Bao la Kujifunza'],
+  ['kalah', 'Kalah'],
+  ['oware', 'Oware'],
+];
+const taskText = (t) => `${(TASK_KINDS.find(([k]) => k === t.kind) ?? [, t.kind])[1]} × ${t.target}${t.variant ? ` (${(GAMES.find(([g]) => g === t.variant) ?? [, t.variant])[1]})` : ''}`;
 const toLocalInput = (ms) => (ms ? new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16) : '');
 const fromLocalInput = (v) => (v ? new Date(v).getTime() : null);
 
@@ -726,7 +741,7 @@ async function renderAnnouncements() {
   main.replaceChildren(
     h('div', { className: 'bar' }, h('h1', {}, 'Announcements'), h('span', { className: 'spacer' }), h('button', { className: 'btn primary', onClick: () => editAnnouncement(blankAnnouncement()) }, 'New announcement')),
     h('div', { className: 'info' }, h('p', {}, 'Announcements show in every player’s notifications (the bell). Pinned ones stay at the top and can’t be dismissed while they run: use them for campaigns. A button can open a screen in the app, like the shop for a discount. You can also push one to every player with notifications on.')),
-    list.length
+    ...(list.length
       ? list.map((a) =>
           h(
             'div',
@@ -737,6 +752,7 @@ async function renderAnnouncements() {
               h('div', { className: 'head' }, h('h2', {}, a.title), a.pinned ? h('span', { className: 'tag gold' }, 'Pinned') : null, live(a) ? h('span', { className: 'tag green' }, 'Live') : h('span', { className: 'tag' }, a.active ? 'Scheduled / ended' : 'Off')),
               h('p', {}, a.body),
               h('p', { className: 'muted' }, a.link ? `Button: ${a.linkLabel || 'Open'} → ${a.link}` : 'No button'),
+              a.reward ? h('p', {}, h('span', { className: 'tag gold' }, `Reward: ${a.reward.coins} coins`), ' ', a.reward.tasks.length ? a.reward.tasks.map(taskText).join(' · ') : 'no tasks: a gift to claim') : null,
               h('p', { className: 'muted' }, [a.startsAt ? `From ${new Date(a.startsAt).toLocaleString()}` : 'From now', a.endsAt ? ` until ${new Date(a.endsAt).toLocaleString()}` : ', no end', a.pushedAt ? ` · pushed ${new Date(a.pushedAt).toLocaleString()}` : ''].join('')),
             ),
             h(
@@ -748,12 +764,12 @@ async function renderAnnouncements() {
             ),
           ),
         )
-      : h('p', { className: 'muted' }, 'No announcements yet.'),
+      : [h('p', { className: 'muted' }, 'No announcements yet.')]),
   );
 }
 
 function editAnnouncement(a) {
-  const draft = { ...a, link: a.link ?? '' };
+  const draft = { ...a, link: a.link ?? '', reward: a.reward ? JSON.parse(JSON.stringify(a.reward)) : null };
   const isWeb = draft.link && !APP_LINKS.some(([v]) => v === draft.link);
   let problems = [];
   const main = $('main');
@@ -777,10 +793,39 @@ function editAnnouncement(a) {
   );
   const check = (key, label) => h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: !!draft[key], onChange: (e) => (draft[key] = e.target.checked) }), label);
   const when = (key) => h('input', { type: 'datetime-local', value: toLocalInput(draft[key]), onInput: (e) => (draft[key] = fromLocalInput(e.target.value)) });
+  // Reward campaign: coins for finishing the tasks (none: a gift to claim).
+  const rewardBox = h('div');
+  const drawReward = () => {
+    if (!draft.reward) {
+      rewardBox.replaceChildren(h('button', { className: 'btn small', onClick: () => ((draft.reward = { coins: 100, tasks: [] }), drawReward()) }, 'Make it a reward campaign'));
+      return;
+    }
+    const r = draft.reward;
+    rewardBox.replaceChildren(
+      h('div', { className: 'input' }, h('input', { type: 'number', min: 1, max: 100000, step: 1, value: r.coins, onInput: (e) => (r.coins = Number(e.target.value)) }), h('span', { className: 'unit' }, 'coins')),
+      ...r.tasks.map((t, i) =>
+        h(
+          'div',
+          { className: 'input', style: { marginTop: '8px' } },
+          h('select', { onChange: (e) => (t.kind = e.target.value) }, TASK_KINDS.map(([k, label]) => h('option', { value: k, selected: k === t.kind }, label))),
+          h('input', { type: 'number', min: 1, max: 100, step: 1, value: t.target, style: { width: '70px', flex: 'none' }, onInput: (e) => (t.target = Number(e.target.value)) }),
+          h('select', { onChange: (e) => (t.variant = e.target.value || null) }, GAMES.map(([g, label]) => h('option', { value: g, selected: (t.variant ?? '') === g }, label))),
+          h('button', { className: 'btn small danger', onClick: () => (r.tasks.splice(i, 1), drawReward()) }, '✕'),
+        ),
+      ),
+      h(
+        'div',
+        { style: { display: 'flex', gap: '8px', marginTop: '8px' } },
+        r.tasks.length < 5 ? h('button', { className: 'btn small', onClick: () => (r.tasks.push({ kind: 'win', target: 1, variant: null }), drawReward()) }, 'Add task') : null,
+        h('button', { className: 'btn small danger', onClick: () => ((draft.reward = null), drawReward()) }, 'No reward'),
+      ),
+    );
+  };
+  drawReward();
   const problemsBox = h('div');
   const save = async () => {
     try {
-      const payload = { id: draft.id ?? undefined, title: draft.title, body: draft.body, link: draft.link || null, linkLabel: draft.linkLabel || null, pinned: draft.pinned, active: draft.active, startsAt: draft.startsAt, endsAt: draft.endsAt };
+      const payload = { id: draft.id ?? undefined, title: draft.title, body: draft.body, link: draft.link || null, linkLabel: draft.linkLabel || null, pinned: draft.pinned, active: draft.active, startsAt: draft.startsAt, endsAt: draft.endsAt, reward: draft.reward };
       await api.saveAnnouncement(payload);
       toast('Announcement saved', 'ok');
       renderAnnouncements();
@@ -803,6 +848,7 @@ function editAnnouncement(a) {
       field('Active', check('active', 'Show it'), 'Untick to take it down without deleting it.'),
       field('Starts', when('startsAt'), 'Empty: straight away.'),
       field('Ends', when('endsAt'), 'Empty: until you take it down.'),
+      field('Reward', rewardBox, 'Coins each player can claim once they finish the tasks; their progress shows on the card. Only what happens while it runs counts. No tasks: a gift anyone can claim.'),
     ),
   );
 }

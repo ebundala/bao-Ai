@@ -32,6 +32,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // A player's progress on reward campaigns (written only by the server).
+    match /users/{uid}/campaigns/{id} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+
     // Announcements from the admin portal: any signed-in player may read them.
     match /announcements/{id} {
       allow read: if request.auth != null;

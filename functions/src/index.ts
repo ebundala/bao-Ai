@@ -1,6 +1,6 @@
 import { applicationDefault, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore, Transaction } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, Transaction } from 'firebase-admin/firestore';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { getStorage } from 'firebase-admin/storage';
 import { defineSecret, defineString } from 'firebase-functions/params';
@@ -33,6 +33,11 @@ import {
   parseBoards,
   PRO_ENTITLEMENT,
   SHOP_CONFIG,
+  Announcement,
+  campaignComplete,
+  CampaignEvent,
+  isLive,
+  matchingTasks,
   INVITABLE,
   Invitable,
   nameKey,
@@ -289,6 +294,11 @@ async function updateGame(gameId: unknown, fn: (g: OnlineGame) => OnlineGame) {
     tx.set(ref, next);
     return { before, next };
   });
+  if (before.status === 'active' && next.status === 'finished') {
+    // Reward campaigns: both finished a game; the winner won one.
+    await recordCampaign(next.players, { kind: 'play', variant: next.variant });
+    if (next.winner === 0 || next.winner === 1) await recordCampaign([next.players[next.winner]], { kind: 'win', variant: next.variant });
+  }
   return { before, next, result: { seq: next.seq, status: next.status } };
 }
 
@@ -459,6 +469,7 @@ export const joinInvite = onCall({ region: REGION }, (req) =>
       return { gameId: gameRef.id, invite };
     });
     await sendPush(friendJoinedMessage(await tokensOf(invite.host), gameId, invite.variant));
+    await recordCampaign([invite.host, uid], { kind: 'friend', variant: invite.variant });
     return { gameId };
   }),
 );
@@ -602,12 +613,14 @@ export const setName = onCall({ region: REGION }, (req) =>
 export const claimDailyBonus = onCall({ region: REGION }, (req) =>
   guard(async () => {
     const uid = uidOf(req);
-    return db.runTransaction(async (tx) => {
+    const out = await db.runTransaction(async (tx) => {
       const before = await readWallet(tx, uid);
       const wallet = claimDaily(before, Date.now(), S());
       tx.set(walletRef(uid), wallet);
       return { coins: wallet.coins, reward: wallet.coins - before.coins, streak: wallet.streak ?? 1 };
     });
+    await recordCampaign([uid], { kind: 'daily' });
+    return out;
   }),
 );
 
@@ -906,7 +919,7 @@ export const challengeFriend = onCall({ region: REGION }, (req) =>
 export const claimAdReward = onCall({ region: REGION }, (req) =>
   guard(async () => {
     const uid = uidOf(req);
-    return db.runTransaction(async (tx) => {
+    const out = await db.runTransaction(async (tx) => {
       const now = Date.now();
       const before = await readWallet(tx, uid);
       const wallet = claimAdRewardLogic(before, now, S());
@@ -916,6 +929,8 @@ export const claimAdReward = onCall({ region: REGION }, (req) =>
       const refill = before.coins < minStake(S()) && adRewardsLeft(before, now, S()).refills > 0;
       return { coins: wallet.coins, reward: wallet.coins - before.coins, refill, left: left.ads, refillsLeft: left.refills };
     });
+    await recordCampaign([uid], { kind: 'ad' });
+    return out;
   }),
 );
 
@@ -1444,6 +1459,65 @@ export const setPrivacy = onCall({ region: REGION }, (req) =>
       tx.set(profileRef(uid), { ...profile, invitable });
     });
     return { invitable };
+  }),
+);
+
+// ——— Reward campaigns ———
+
+let campaignCache: { at: number; list: Announcement[] } | null = null;
+
+/** Live announcements that carry a reward (cached briefly: events are frequent, campaigns rare). */
+async function liveCampaigns(): Promise<Announcement[]> {
+  if (!campaignCache || Date.now() - campaignCache.at > 60_000) {
+    const snap = await announcementsRef().where('active', '==', true).limit(50).get();
+    const list = snap.docs.map((d) => parseAnnouncement(d.id, d.data())).filter((a): a is Announcement => !!a?.reward);
+    campaignCache = { at: Date.now(), list };
+  }
+  const now = Date.now();
+  return campaignCache.list.filter((a) => isLive(a, now));
+}
+
+const campaignRef = (uid: string, id: string) => db.collection('users').doc(uid).collection('campaigns').doc(id);
+
+/**
+ * Counts an event toward every live campaign with a matching task, for each player. Best
+ * effort: a failure here must never fail the game, ad or bonus that triggered it.
+ */
+async function recordCampaign(uids: string[], event: CampaignEvent): Promise<void> {
+  try {
+    const campaigns = await liveCampaigns();
+    const writes: Promise<unknown>[] = [];
+    for (const c of campaigns) {
+      const hits = matchingTasks(c.reward!, event);
+      if (!hits.length) continue;
+      const counts = Object.fromEntries(hits.map((i) => [String(i), FieldValue.increment(1)]));
+      for (const uid of uids) writes.push(campaignRef(uid, c.id).set({ counts }, { merge: true }));
+    }
+    await Promise.all(writes);
+  } catch (e) {
+    console.warn('campaign progress failed', e);
+  }
+}
+
+/** Pays a campaign's reward once its tasks are done: checked here, and only once per player. */
+export const claimCampaignReward = onCall({ region: REGION }, (req) =>
+  guard(async () => {
+    const uid = uidOf(req);
+    const id = (req.data ?? {}).id;
+    if (typeof id !== 'string' || !/^[A-Za-z0-9]{1,40}$/.test(id)) throw new HttpsError('invalid-argument', 'id is required');
+    return db.runTransaction(async (tx) => {
+      const [asnap, psnap, wallet] = await Promise.all([tx.get(announcementsRef().doc(id)), tx.get(campaignRef(uid, id)), readWallet(tx, uid)]);
+      const a = asnap.exists ? parseAnnouncement(id, asnap.data()) : null;
+      if (!a?.reward) throw new HttpsError('not-found', 'That reward isn’t available');
+      if (!isLive(a, Date.now())) throw new HttpsError('failed-precondition', 'That campaign has ended');
+      const progress = psnap.data() as { counts?: Record<string, number>; claimedAt?: number | null } | undefined;
+      if (progress?.claimedAt) throw new HttpsError('already-exists', 'You already claimed this reward');
+      if (!campaignComplete(a.reward, { counts: progress?.counts ?? {} })) throw new HttpsError('failed-precondition', 'Finish the tasks first');
+      const now = Date.now();
+      tx.set(walletRef(uid), { ...wallet, coins: wallet.coins + a.reward.coins });
+      tx.set(campaignRef(uid, id), { counts: progress?.counts ?? {}, claimedAt: now }, { merge: true });
+      return { coins: wallet.coins + a.reward.coins, reward: a.reward.coins };
+    });
   }),
 );
 

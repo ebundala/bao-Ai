@@ -1,4 +1,4 @@
-import { type Announcement, ANNOUNCEMENTS, parseAnnouncement, type BoardDef, type ChatMessage, type GameSettings, parseSettings, SETTINGS_CONFIG, type Friend, type Invitable, type Invite, type League, type Move, type OnlineGame, parseBoards, type Profile, type QuickChat, SHOP_CONFIG, type Sponsor, type ThemeId, type Ticket, type VariantId, type Wallet } from '@bao/engine';
+import { type Announcement, ANNOUNCEMENTS, type CampaignProgress, parseAnnouncement, type BoardDef, type ChatMessage, type GameSettings, parseSettings, SETTINGS_CONFIG, type Friend, type Invitable, type Invite, type League, type Move, type OnlineGame, parseBoards, type Profile, type QuickChat, SHOP_CONFIG, type Sponsor, type ThemeId, type Ticket, type VariantId, type Wallet } from '@bao/engine';
 import { collection, doc, getDoc, getDocs, limit, limitToLast, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { t } from '@/i18n';
@@ -168,6 +168,17 @@ export function watchAnnouncements(cb: (a: Announcement[]) => void) {
     () => cb([]),
   );
 }
+
+/** This player's progress on reward campaigns, by announcement id. */
+export function watchCampaignProgress(uid: string, cb: (p: Record<string, CampaignProgress>) => void) {
+  return onSnapshot(
+    collection(firebase().db, 'users', uid, 'campaigns'),
+    (snap) => cb(Object.fromEntries(snap.docs.map((d) => [d.id, { counts: d.data().counts ?? {}, claimedAt: d.data().claimedAt ?? null }]))),
+    () => cb({}),
+  );
+}
+/** Claims a campaign's coins (the server checks the tasks are done). */
+export const claimCampaignReward = call<{ id: string }, { coins: number; reward: number }>('claimCampaignReward');
 
 export const createLeague = call<{ name: string; variant: VariantId; fee: number; days: number }, { leagueId: string; code: string }>(
   'createLeague',

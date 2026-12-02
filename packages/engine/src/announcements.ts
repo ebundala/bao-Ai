@@ -1,3 +1,53 @@
+import type { VariantId } from './types';
+
+/** Things a reward campaign can ask for, counted by the server as they happen. */
+export type TaskKind = 'play' | 'win' | 'ad' | 'daily' | 'friend';
+export const TASK_KINDS: { kind: TaskKind; label: string }[] = [
+  { kind: 'play', label: 'Finish online games' },
+  { kind: 'win', label: 'Win online games' },
+  { kind: 'friend', label: 'Play friends (from an invite or challenge)' },
+  { kind: 'ad', label: 'Watch rewarded ads' },
+  { kind: 'daily', label: 'Claim the daily bonus' },
+];
+const VARIANT_IDS: VariantId[] = ['kalah', 'oware', 'bao-kujifunza', 'bao-kiswahili'];
+
+export interface CampaignTask {
+  kind: TaskKind;
+  /** How many times. */
+  target: number;
+  /** Only games of this variant count (play, win, friend); any when null. */
+  variant: VariantId | null;
+}
+
+/** A campaign's reward: coins, once the tasks are done (straight away when there are none). */
+export interface CampaignReward {
+  coins: number;
+  tasks: CampaignTask[];
+}
+
+/** One player's progress on a campaign, at users/{uid}/campaigns/{announcementId}. */
+export interface CampaignProgress {
+  /** Count per task, by index. */
+  counts: Record<string, number>;
+  claimedAt: number | null;
+}
+
+/** Something that happened that campaigns may count. */
+export interface CampaignEvent {
+  kind: TaskKind;
+  variant?: VariantId;
+}
+
+/** The tasks (by index) an event counts toward. */
+export function matchingTasks(reward: CampaignReward, e: CampaignEvent): number[] {
+  return reward.tasks.flatMap((t, i) => (t.kind === e.kind && (!t.variant || t.variant === e.variant) ? [i] : []));
+}
+
+/** Every task done (a campaign without tasks is done from the start). */
+export function campaignComplete(reward: CampaignReward, progress: Pick<CampaignProgress, 'counts'> | null | undefined): boolean {
+  return reward.tasks.every((t, i) => (progress?.counts?.[String(i)] ?? 0) >= t.target);
+}
+
 /**
  * Announcements from the admin portal: news for every player (a discount, an event), shown in
  * the app's notifications and optionally pushed. A link opens a screen in the app or a web page.
@@ -22,6 +72,8 @@ export interface Announcement {
   updatedBy: string | null;
   /** When it was last pushed to every player (null if never). */
   pushedAt: number | null;
+  /** A reward campaign: coins for completing its tasks (null: just news). */
+  reward: CampaignReward | null;
 }
 
 export const ANNOUNCEMENTS = 'announcements';
@@ -47,7 +99,7 @@ export const isLive = (a: Pick<Announcement, 'active' | 'startsAt' | 'endsAt'>, 
 /** Checks an announcement from the admin portal; returns the problems and the cleaned fields. */
 export function checkAnnouncement(raw: unknown): {
   problems: string[];
-  value: Pick<Announcement, 'title' | 'body' | 'link' | 'linkLabel' | 'pinned' | 'active' | 'startsAt' | 'endsAt'> | null;
+  value: Pick<Announcement, 'title' | 'body' | 'link' | 'linkLabel' | 'pinned' | 'active' | 'startsAt' | 'endsAt' | 'reward'> | null;
 } {
   const r = (raw ?? {}) as Record<string, unknown>;
   const problems: string[] = [];
@@ -73,7 +125,29 @@ export function checkAnnouncement(raw: unknown): {
   const startsAt = time(r.startsAt, 'Start') ?? 0;
   const endsAt = time(r.endsAt, 'End');
   if (endsAt !== null && endsAt <= startsAt) problems.push('End must be after the start');
+  let reward: CampaignReward | null = null;
+  if (r.reward !== null && r.reward !== undefined) {
+    const rw = r.reward as Record<string, unknown>;
+    const coins = rw.coins;
+    if (!Number.isInteger(coins) || (coins as number) < 1 || (coins as number) > 100_000) problems.push('Reward coins must be a whole number from 1–100000');
+    const rawTasks = Array.isArray(rw.tasks) ? rw.tasks : rw.tasks === undefined ? [] : null;
+    if (!rawTasks) problems.push('Tasks must be a list');
+    else if (rawTasks.length > 5) problems.push('At most 5 tasks');
+    const tasks: CampaignTask[] = (rawTasks ?? []).map((raw, i) => {
+      const t = (raw ?? {}) as Record<string, unknown>;
+      const kind = TASK_KINDS.some((k) => k.kind === t.kind) ? (t.kind as TaskKind) : null;
+      if (!kind) problems.push(`Task ${i + 1}: pick what to do`);
+      const target = t.target;
+      if (!Number.isInteger(target) || (target as number) < 1 || (target as number) > 100) problems.push(`Task ${i + 1}: how many must be 1–100`);
+      const variant = t.variant === null || t.variant === undefined || t.variant === '' ? null : t.variant;
+      if (variant !== null && !VARIANT_IDS.includes(variant as VariantId)) problems.push(`Task ${i + 1}: unknown game`);
+      if (variant !== null && (kind === 'ad' || kind === 'daily')) problems.push(`Task ${i + 1}: only game tasks can name a game`);
+      return { kind: kind ?? 'play', target: target as number, variant: variant as VariantId | null };
+    });
+    reward = { coins: coins as number, tasks };
+  }
   const value = {
+    reward,
     title,
     body,
     link: link as string | null,

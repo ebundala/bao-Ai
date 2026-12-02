@@ -34,6 +34,7 @@ export type AnalyticsEvent =
   | 'invite created'
   | 'install prompt'
   | 'install referrer'
+  | 'campaign reward'
   | 'invite joined'
   | 'invite declined'
   | 'board bought'

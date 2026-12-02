@@ -1,4 +1,4 @@
-import { type Announcement, dailyReward, isAppLink, isLive, isProActive, type Invite, type OnlineGame } from '@bao/engine';
+import { type Announcement, type CampaignProgress, campaignComplete, dailyReward, isAppLink, isLive, isProActive, type Invite, type OnlineGame } from '@bao/engine';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { AppState, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -10,7 +10,7 @@ import { track } from '@/monitoring/analytics';
 import { fonts } from '@/theme';
 import { Btn, drop, Icon } from '@/ui';
 import { useAccount } from './account';
-import { claimDailyBonus, declineInvite, errorText, requestRematch, watchActiveGames, watchAnnouncements, watchChallenges, watchMyInvites, watchRecentFinished } from './api';
+import { claimCampaignReward, claimDailyBonus, declineInvite, errorText, requestRematch, watchActiveGames, watchAnnouncements, watchCampaignProgress, watchChallenges, watchMyInvites, watchRecentFinished } from './api';
 import { addNews, dismissAnnouncement, noticePrivacyOnce, markAnnouncementsSeen, markNewsRead, type News, removeNews, useAnnouncementMarks, useNews } from './news';
 import { googleAvailable } from './link';
 import { registerForPush } from './push';
@@ -44,7 +44,7 @@ export type InboxItem =
   /** Today's daily bonus hasn't been claimed yet. */
   | { key: string; kind: 'daily'; reward: number; streak: number }
   /** News from the admin portal (a discount, an event); pinned ones lead the list. */
-  | { key: string; kind: 'announcement'; announcement: Announcement; seen: boolean }
+  | { key: string; kind: 'announcement'; announcement: Announcement; seen: boolean; progress: CampaignProgress | null }
   /** Good news already done: coins from an ad, the daily bonus, a coin bag, Pro. */
   | { key: string; kind: 'news'; news: News };
 
@@ -150,7 +150,12 @@ function useAnnouncements(): Extract<InboxItem, { kind: 'announcement' }>[] {
   const { uid, online } = useAccount();
   const marks = useAnnouncementMarks();
   const [list, setList] = useState<Announcement[]>([]);
+  const [progress, setProgress] = useState<Record<string, CampaignProgress>>({});
   const wake = useWake();
+  useEffect(() => {
+    if (!uid || !online) return;
+    return watchCampaignProgress(uid, setProgress);
+  }, [uid, online, wake]);
   useEffect(() => {
     if (!uid || !online) return;
     return watchAnnouncements((all) => {
@@ -160,11 +165,16 @@ function useAnnouncements(): Extract<InboxItem, { kind: 'announcement' }>[] {
   }, [uid, online, wake]);
   return list
     .filter((a) => a.pinned || !marks.dismissed.includes(a.id))
-    .map((a) => ({ key: `announcement-${a.id}`, kind: 'announcement' as const, announcement: a, seen: marks.seen.includes(a.id) }));
+    .map((a) => ({ key: `announcement-${a.id}`, kind: 'announcement' as const, announcement: a, seen: marks.seen.includes(a.id), progress: progress[a.id] ?? null }));
 }
 
 /** Only things to do (and news or announcements not yet seen) count on the bell. */
-const counts = (i: InboxItem) => (i.kind === 'news' ? !i.news.read : i.kind === 'announcement' ? !i.seen : true);
+const counts = (i: InboxItem) =>
+  i.kind === 'news' ? !i.news.read : i.kind === 'announcement' ? !i.seen || rewardReady(i) : true;
+
+/** A campaign whose tasks are done and whose reward is still to claim. */
+const rewardReady = (i: Extract<InboxItem, { kind: 'announcement' }>) =>
+  !!i.announcement.reward && !i.progress?.claimedAt && campaignComplete(i.announcement.reward, i.progress);
 
 /** The bell beside the coins: a count of what's waiting, the list in a popup, and a chime for anything new. */
 export function InboxButton() {
@@ -288,6 +298,8 @@ function Row({ item, onDismiss, onDone }: { item: InboxItem; onDismiss: () => vo
   let canDismiss = true;
   /** A small line under the text (when an announcement was posted). */
   let meta: string | null = null;
+  /** A campaign's tasks with their progress. */
+  let tasks: { label: string; count: number; target: number }[] = [];
   let dismiss = onDismiss;
   let dismissLabel = tr('inbox.dismiss');
   let hot = false;
@@ -420,6 +432,35 @@ function Row({ item, onDismiss, onDone }: { item: InboxItem; onDismiss: () => vo
           }
         : null;
       canDismiss = !a.pinned; // a campaign stays while it runs
+      if (a.reward) {
+        const reward = a.reward;
+        const claimed = !!item.progress?.claimedAt;
+        tasks = reward.tasks.map((t, i) => ({
+          label: tr(`task.${t.kind}`, { n: t.target }) + (t.variant ? ` · ${variantInfo(t.variant).title}` : ''),
+          count: Math.min(t.target, item.progress?.counts?.[String(i)] ?? 0),
+          target: t.target,
+        }));
+        if (claimed) {
+          meta = `${tr('campaign.claimed', { coins: reward.coins })} · ${meta}`;
+          action = null;
+        } else if (rewardReady(item)) {
+          hot = true;
+          action = {
+            label: tr('campaign.claim', { coins: reward.coins }),
+            onPress: () =>
+              run(async () => {
+                const res = await claimCampaignReward({ id: a.id });
+                const text = tr('campaign.claimedNews', { coins: res.reward, title: a.title, n: res.coins });
+                addNews('coins', text);
+                track('campaign reward', { reward: res.reward });
+              }),
+          };
+          canDismiss = false;
+        } else {
+          meta = `${tr('campaign.reward', { coins: reward.coins })} · ${meta}`;
+          canDismiss = false; // keep it while the player works on it
+        }
+      }
       break;
     }
     case 'news': {
@@ -452,6 +493,18 @@ function Row({ item, onDismiss, onDone }: { item: InboxItem; onDismiss: () => vo
         {!done && (
           <Text style={[styles.sub, error ? styles.error : null]} numberOfLines={item.kind === 'announcement' ? 4 : 2}>{error ?? sub}</Text>
         )}
+        {!done &&
+          tasks.map((task, i) => (
+            <View key={i} style={styles.task}>
+              <Icon name={task.count >= task.target ? 'check' : 'play'} size={12} color={task.count >= task.target ? '#3BD16F' : '#8E7AB5'} stroke={3} />
+              <Text style={[styles.taskText, task.count >= task.target && styles.taskDone]} numberOfLines={1}>
+                {task.label}
+              </Text>
+              <Text style={[styles.taskCount, task.count >= task.target && styles.taskDone]}>
+                {task.count}/{task.target}
+              </Text>
+            </View>
+          ))}
         {!done && meta && <Text style={styles.meta}>{meta}</Text>}
       </View>
       {!done && canDismiss && <Btn tone="ghost" size="sm" icon="close" a11yLabel={dismissLabel} onPress={dismiss} />}
@@ -530,4 +583,8 @@ const styles = StyleSheet.create({
   sub: { fontFamily: fonts.bold, fontSize: 13, color: '#C9B6E8' },
   error: { color: '#FF6B6B' },
   meta: { fontFamily: fonts.bold, fontSize: 12, color: '#8E7AB5' },
+  task: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  taskText: { flex: 1, fontFamily: fonts.bold, fontSize: 12, color: '#C9B6E8' },
+  taskCount: { fontFamily: fonts.black, fontSize: 12, color: '#C9B6E8', fontVariant: ['tabular-nums'] },
+  taskDone: { color: '#3BD16F' },
 });

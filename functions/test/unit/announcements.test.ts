@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkAnnouncement, isAppLink, isLive, parseAnnouncement } from '@bao/engine';
+import { campaignComplete, checkAnnouncement, isAppLink, isLive, matchingTasks, parseAnnouncement } from '@bao/engine';
 
 describe('announcements', () => {
   const ok = { title: 'Weekend sale', body: 'Coin bags 50% off until Sunday!', link: '/shop', linkLabel: 'Open the shop', pinned: true };
@@ -28,5 +28,27 @@ describe('announcements', () => {
     expect([isLive(a, 999), isLive(a, 1000), isLive(a, 1999), isLive(a, 2000)]).toEqual([false, true, true, false]);
     expect(isLive({ ...a, active: false }, 1500)).toBe(false);
     expect(parseAnnouncement('B', { title: '' })).toBeNull();
+  });
+
+  it('carries a reward campaign: coins and up to five tasks, checked', () => {
+    const reward = { coins: 200, tasks: [{ kind: 'win', target: 3, variant: 'kalah' }, { kind: 'ad', target: 2 }] };
+    const { problems, value } = checkAnnouncement({ ...ok, reward });
+    expect(problems).toEqual([]);
+    expect(value?.reward).toEqual({ coins: 200, tasks: [{ kind: 'win', target: 3, variant: 'kalah' }, { kind: 'ad', target: 2, variant: null }] });
+    expect(checkAnnouncement({ ...ok, reward: { coins: 0, tasks: [] } }).problems).toEqual(['Reward coins must be a whole number from 1–100000']);
+    expect(checkAnnouncement({ ...ok, reward: { coins: 50, tasks: [{ kind: 'ad', target: 1, variant: 'oware' }] } }).problems).toEqual([
+      'Task 1: only game tasks can name a game',
+    ]);
+    expect(checkAnnouncement({ ...ok, reward: { coins: 50, tasks: [{ kind: 'fly', target: 0 }] } }).problems).toHaveLength(2);
+  });
+
+  it('counts events toward matching tasks, and is complete when every task is done', () => {
+    const reward = { coins: 100, tasks: [{ kind: 'win' as const, target: 2, variant: 'kalah' as const }, { kind: 'play' as const, target: 1, variant: null }] };
+    expect(matchingTasks(reward, { kind: 'win', variant: 'kalah' })).toEqual([0]);
+    expect(matchingTasks(reward, { kind: 'win', variant: 'oware' })).toEqual([]); // another game
+    expect(matchingTasks(reward, { kind: 'play', variant: 'oware' })).toEqual([1]); // any game
+    expect(campaignComplete(reward, { counts: { '0': 1, '1': 1 } })).toBe(false);
+    expect(campaignComplete(reward, { counts: { '0': 2, '1': 3 } })).toBe(true);
+    expect(campaignComplete({ coins: 50, tasks: [] }, null)).toBe(true); // a gift: no tasks
   });
 });
