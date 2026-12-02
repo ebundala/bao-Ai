@@ -15,10 +15,15 @@ import { trackScreen } from '@/monitoring/analytics';
 import { Sentry } from '@/monitoring/sentry';
 import { AccountProvider } from '@/online/account';
 import { useInstallReferrer } from '@/online/installReferrer';
+import { watchStaleBuild } from '@/online/staleBuild';
 import { useNotificationRouting } from '@/online/notifications';
 import { isTurned } from '@/game/useBoardSizing';
 import { VARIANTS, variantInfo } from '@/game/variants';
+
 import { fonts, useTheme } from '@/theme';
+
+// Web: reload once if a deploy replaced the scripts this tab started with.
+watchStaleBuild();
 
 /**
  * Phones are held upright everywhere except the game, which turns itself to landscape

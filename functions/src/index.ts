@@ -1258,7 +1258,8 @@ export const joinPreview = onRequest({ region: REGION, memory: '256MiB' }, async
     const invite = snap?.exists ? (snap.data() as Invite) : null;
     // Only the challenger's name and the game: nothing else about the invite is shown.
     const preview = invitePreview(origin, code, invite ? { hostName: invite.hostName, gameName: variants[invite.variant]?.name } : null);
-    res.set('Cache-Control', 'public, max-age=300, s-maxage=300');
+    // Browsers always re-check (the page names this build's scripts); the CDN may keep it briefly.
+    res.set('Cache-Control', 'public, max-age=0, s-maxage=300');
     res.status(200).type('html').send(withPreview(indexPage.html, preview));
   } catch (e) {
     console.warn('join preview failed', e);
