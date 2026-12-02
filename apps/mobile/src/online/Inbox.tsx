@@ -12,6 +12,7 @@ import { Btn, drop, Icon } from '@/ui';
 import { useAccount } from './account';
 import { claimDailyBonus, declineInvite, errorText, requestRematch, watchActiveGames, watchAnnouncements, watchChallenges, watchMyInvites, watchRecentFinished } from './api';
 import { addNews, dismissAnnouncement, noticePrivacyOnce, markAnnouncementsSeen, markNewsRead, type News, removeNews, useAnnouncementMarks, useNews } from './news';
+import { googleAvailable } from './link';
 import { registerForPush } from './push';
 
 type Game = OnlineGame & { id: string };
@@ -38,6 +39,8 @@ export type InboxItem =
   | { key: string; kind: 'declined'; invite: Invite }
   /** The opponent of a recent game wants a rematch. */
   | { key: string; kind: 'rematch'; game: Game }
+  /** Account setup still to do: link a Google account (keeps progress), or pick a name. Stays until done. */
+  | { key: string; kind: 'setup'; task: 'link' | 'name' }
   /** Today's daily bonus hasn't been claimed yet. */
   | { key: string; kind: 'daily'; reward: number; streak: number }
   /** News from the admin portal (a discount, an event); pinned ones lead the list. */
@@ -65,7 +68,7 @@ function useWake(): number {
  * challenges, rematch requests and the daily bonus.
  */
 export function useInbox(): { items: InboxItem[]; dismiss: (key: string) => void } {
-  const { uid, online, wallet, walletLoaded, settings } = useAccount();
+  const { uid, online, wallet, walletLoaded, settings, auth, profile, profileLoaded } = useAccount();
   const [active, setActive] = useState<Game[]>([]);
   const [asked, setAsked] = useState<Game[]>([]);
   const [challenges, setChallenges] = useState<Invite[]>([]);
@@ -126,6 +129,11 @@ export function useInbox(): { items: InboxItem[]; dismiss: (key: string) => void
   mine
     .filter((i) => i.declinedAt && now - i.declinedAt < DECLINED_FRESH_MS)
     .forEach((invite) => items.push({ key: `declined-${invite.code}`, kind: 'declined', invite }));
+  // Setup reminders, gone once done: a guest account (progress lives on this phone only), and the
+  // name the game made up ("Player ABCD", the server's default for a new player).
+  if (auth?.anonymous && googleAvailable) items.push({ key: 'setup-link', kind: 'setup', task: 'link' });
+  const madeUpName = `Player ${uid.replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase()}`;
+  if (profileLoaded && (!profile || profile.name === madeUpName)) items.push({ key: 'setup-name', kind: 'setup', task: 'name' });
   // The daily bonus, worked out the way the server does (a new player has no wallet yet: day one).
   if (walletLoaded) {
     const last = day(wallet?.lastDaily ?? 0);
@@ -273,7 +281,7 @@ function Row({ item, onDismiss, onDone }: { item: InboxItem; onDismiss: () => vo
     }
   };
 
-  let icon: 'play' | 'friends' | 'restart' | 'crown' | 'check' | 'close' | 'bell' | 'shop';
+  let icon: 'play' | 'friends' | 'restart' | 'crown' | 'check' | 'close' | 'bell' | 'shop' | 'globe' | 'user';
   let title: string;
   let sub: string;
   let action: { label: string; onPress: () => void } | null;
@@ -356,6 +364,21 @@ function Row({ item, onDismiss, onDone }: { item: InboxItem; onDismiss: () => vo
             go(gameId ?? game.id, game.variant);
           }),
       };
+      break;
+    }
+    case 'setup': {
+      icon = item.task === 'link' ? 'globe' : 'user';
+      hot = true;
+      title = tr(item.task === 'link' ? 'inbox.linkTitle' : 'inbox.nameTitle');
+      sub = tr(item.task === 'link' ? 'inbox.linkBody' : 'inbox.nameBody');
+      action = {
+        label: tr(item.task === 'link' ? 'inbox.linkAction' : 'inbox.nameAction'),
+        onPress: () => {
+          onDone();
+          router.push('/profile');
+        },
+      };
+      canDismiss = false; // disappears once it's done
       break;
     }
     case 'daily': {

@@ -23,6 +23,8 @@ interface Account {
   wallet: Wallet | null;
   /** The wallet has been read (null `wallet` then means a new player with none saved yet). */
   walletLoaded: boolean;
+  /** The profile has been read (it may not exist yet: a new player). */
+  profileLoaded: boolean;
   /** False when the game server can't be reached (local play still works). */
   online: boolean;
   auth: AuthInfo | null;
@@ -41,6 +43,7 @@ const AccountContext = createContext<Account>({
   profile: null,
   wallet: null,
   walletLoaded: false,
+  profileLoaded: false,
   online: false,
   auth: null,
   setPlayGames: () => {},
@@ -61,6 +64,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [walletLoaded, setWalletLoaded] = useState(false);
+  const [profileLoaded, setProfileLoaded] = useState(false);
   const [auth, setAuth] = useState<AuthInfo | null>(null);
   const [playGames, setPlayGames] = useState(false);
   const [boards, setBoards] = useState<BoardDef[]>(DEFAULT_BOARDS);
@@ -119,6 +123,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
             current = user.uid;
             setUid(user.uid);
             setWalletLoaded(false);
+            setProfileLoaded(false);
             identify(user.uid);
             setCrashUser(user.uid);
           }
@@ -143,7 +148,10 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!uid) return;
-    const a = watchProfile(uid, setProfile);
+    const a = watchProfile(uid, (p) => {
+      setProfile(p);
+      setProfileLoaded(true);
+    });
     const b = watchWallet(uid, (w) => {
       setWallet(w);
       setWalletLoaded(true);
@@ -159,6 +167,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         profile,
         wallet,
         walletLoaded,
+        profileLoaded,
         online,
         auth: auth && { ...auth, playGames },
         setPlayGames,
