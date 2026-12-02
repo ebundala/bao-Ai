@@ -12,7 +12,9 @@ Notifications.setNotificationHandler({
 });
 
 function open(notification: Notifications.Notification) {
-  const url = notification.request.content.data?.url;
+  // Our data rides in content.data; a plain FCM message carries it in the remote message.
+  const trigger = notification.request.trigger as { remoteMessage?: { data?: Record<string, string> } } | null;
+  const url = notification.request.content.data?.url ?? trigger?.remoteMessage?.data?.url;
   // Only follow links to our own game and invite screens.
   if (typeof url === 'string' && /^\/(online|join)\/[A-Za-z0-9]+$/.test(url)) router.push(url as `/online/${string}`);
   Notifications.clearLastNotificationResponse();

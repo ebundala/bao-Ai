@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addToken, challengeDeclinedMessage, isExpoPushToken, MAX_TOKENS, rematchAskedMessage, yourTurnMessage } from '../../src/push';
+import { addToken, challengeDeclinedMessage, fcmPayload, isExpoPushToken, isPushToken, MAX_TOKENS, rematchAskedMessage, yourTurnMessage } from '../../src/push';
 
 describe('push', () => {
   it('accepts only Expo push tokens', () => {
@@ -35,5 +35,21 @@ describe('push', () => {
   it('tells the challenger when the friend can’t play', () => {
     expect(challengeDeclinedMessage(['ExpoPushToken[a]'], 'Amina', 'kalah').body).toBe('Amina can’t play right now.');
     expect(challengeDeclinedMessage([], undefined, 'kalah').body).toBe('Your friend can’t play right now.');
+  });
+
+  it('accepts FCM tokens from Android devices as well as Expo tokens', () => {
+    const fcm = 'd' + 'A1b_2C-3:'.repeat(18);
+    expect(isPushToken(fcm)).toBe(true);
+    expect(isPushToken('ExponentPushToken[abc123]')).toBe(true);
+    expect(isPushToken('short:token')).toBe(false);
+    expect(isPushToken('has spaces '.repeat(20))).toBe(false);
+  });
+
+  it('builds the FCM data message the app shows in the background and opens on tap', () => {
+    const p = fcmPayload(['t1'], yourTurnMessage(['t1'], 'g1', 'kalah'));
+    expect(p.tokens).toEqual(['t1']);
+    expect(p.android.priority).toBe('high');
+    expect(p.data).toMatchObject({ title: 'Kalah', message: 'Your turn!', channelId: 'default' });
+    expect(JSON.parse(p.data.body)).toEqual({ url: '/online/g1' });
   });
 });

@@ -1,7 +1,7 @@
 import { dailyReward, isProActive, type Invite, type OnlineGame } from '@bao/engine';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { playSound } from '@/game/sound';
 import { variantInfo } from '@/game/variants';
@@ -57,6 +57,16 @@ export function useInbox(): { items: InboxItem[]; dismiss: (key: string) => void
   // Read once per screen: close enough for daily and expiry checks (the server has the final say).
   const [now] = useState(() => Date.now());
 
+  // Coming back to the app restarts the lookups: one that failed (offline, or a moment
+  // before the server was ready) would otherwise stay empty until the app restarts.
+  const [wake, setWake] = useState(0);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') setWake((n) => n + 1);
+    });
+    return () => sub.remove();
+  }, []);
+
   useEffect(() => {
     if (!uid || !online) return;
     const stops = [
@@ -78,7 +88,7 @@ export function useInbox(): { items: InboxItem[]; dismiss: (key: string) => void
       }),
     ];
     return () => stops.forEach((stop) => stop());
-  }, [uid, online]);
+  }, [uid, online, wake]);
 
   const dismiss = (key: string) => {
     dismissed.add(key);

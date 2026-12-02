@@ -7,8 +7,8 @@ import { registerPushToken } from './api';
 let registered = false;
 
 /**
- * Ask for notification permission and send this device's Expo push token to
- * the server, so it can tell us when it's our turn. Silently does nothing on
+ * Ask for notification permission and send this device's push token (FCM on Android,
+ * Expo on iOS) to the server, so it can tell us when it's our turn. Silently does nothing on
  * simulators, in Expo Go on Android (no remote push since SDK 53) and before
  * an EAS project is set up.
  */
@@ -27,7 +27,12 @@ export async function registerForPush(): Promise<void> {
     let { status } = await Notifications.getPermissionsAsync();
     if (status !== 'granted') status = (await Notifications.requestPermissionsAsync()).status;
     if (status !== 'granted') return;
-    const token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+    // Android: the device's FCM token, which the server sends to directly (Firebase Cloud
+    // Messaging delivers in the background too). iOS: an Expo push token, sent through Expo.
+    const token =
+      Platform.OS === 'android'
+        ? (await Notifications.getDevicePushTokenAsync()).data
+        : (await Notifications.getExpoPushTokenAsync({ projectId })).data;
     await registerPushToken({ token });
     registered = true;
   } catch (e) {

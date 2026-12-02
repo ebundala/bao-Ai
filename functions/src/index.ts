@@ -68,6 +68,8 @@ import {
   validateName,
 } from './progress';
 import { ChatMeta, prepareChat } from './chat';
+import { invitePreview, withPreview } from './preview';
+import { variants } from '@bao/engine';
 import {
   cancelLeague,
   finishLeague,
@@ -84,7 +86,7 @@ import {
   challengeDeclinedMessage,
   challengeMessage,
   friendJoinedMessage,
-  isExpoPushToken,
+  isPushToken,
   rematchMessage,
   sendPush,
   rematchAskedMessage,
@@ -512,7 +514,7 @@ export const registerPushToken = onCall({ region: REGION }, (req) =>
   guard(async () => {
     const uid = uidOf(req);
     const token = (req.data ?? {}).token;
-    if (!isExpoPushToken(token)) throw new HttpsError('invalid-argument', 'Not an Expo push token');
+    if (!isPushToken(token)) throw new HttpsError('invalid-argument', 'Not a push token');
     const ref = db.collection('users').doc(uid);
     await db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
@@ -1181,3 +1183,40 @@ async function saveTexture(bucket: ReturnType<ReturnType<typeof getStorage>['buc
   }
   return { url: downloadUrl(bucket.name, path, token, process.env.FIREBASE_STORAGE_EMULATOR_HOST), bytes: data.length };
 }
+
+// ——— Link previews ———
+
+/** Our own sites: the preview fetches the web app's page from the one asked (and only those). */
+const SITES = new Set(['bao-mancala.web.app', 'bao-mancala.firebaseapp.com']);
+let indexPage: { html: string; at: number; site: string } | null = null;
+
+/**
+ * Hosting sends /join/CODE here so messaging apps show a preview (who's inviting, to which
+ * game, with a picture). People get the web app's own page with those tags added; on phones
+ * with the app installed, the link opens the app instead (App Links / Universal Links).
+ */
+export const joinPreview = onRequest({ region: REGION, memory: '256MiB' }, async (req, res) => {
+  const forwarded = String(req.get('x-forwarded-host') ?? '').split(',')[0]!.trim();
+  const site = SITES.has(forwarded) ? forwarded : 'bao-mancala.web.app';
+  const origin = `https://${site}`;
+  const code = normalizeCode(req.path.split('/').filter(Boolean).pop() ?? '');
+  try {
+    if (!indexPage || indexPage.site !== site || Date.now() - indexPage.at > 5 * 60_000) {
+      const page = await fetch(`${origin}/index.html`);
+      if (!page.ok) throw new Error(`index.html: ${page.status}`);
+      indexPage = { html: await page.text(), at: Date.now(), site };
+    }
+    const snap = code ? await db.collection('invites').doc(code).get() : null;
+    const invite = snap?.exists ? (snap.data() as Invite) : null;
+    // Only the challenger's name and the game: nothing else about the invite is shown.
+    const preview = invitePreview(origin, code, invite ? { hostName: invite.hostName, gameName: variants[invite.variant]?.name } : null);
+    res.set('Cache-Control', 'public, max-age=300, s-maxage=300');
+    res.status(200).type('html').send(withPreview(indexPage.html, preview));
+  } catch (e) {
+    console.warn('join preview failed', e);
+    // Still a working page with the preview: the code, and a way into Bao.
+    const fallback = `<!DOCTYPE html><html><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /></head><body style="font-family:sans-serif;text-align:center;padding:40px;background:#140b24;color:#f6ecff"><h1>Bao</h1><p>Your invite code is <b>${code}</b>.</p><p><a style="color:#ffc93c" href="${origin}/">Open Bao</a> and enter it under Play with a friend.</p></body></html>`;
+    res.status(200).type('html').send(withPreview(fallback, invitePreview(origin, code, null)));
+  }
+});
+

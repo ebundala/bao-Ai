@@ -1,0 +1,55 @@
+{
+  "project_info": {
+    "project_number": "852360113024",
+    "project_id": "bao-mancala",
+    "storage_bucket": "bao-mancala.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:852360113024:android:b0719b7e43980bd84d6f65",
+        "android_client_info": {
+          "package_name": "com.ebundala.bao"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "852360113024-77d4qph4d9iuj3k0qd46fge4hra5aksv.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.ebundala.bao",
+            "certificate_hash": "ba4ae8b076eb544fb5652fa9f9b4d3b9ead72258"
+          }
+        },
+        {
+          "client_id": "852360113024-fmik9d9a223pvqklssfs5vqvkl79b8v3.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.ebundala.bao",
+            "certificate_hash": "7c1f42d50796b79d5a6732b267ba45273c267b2a"
+          }
+        },
+        {
+          "client_id": "852360113024-pj93lnuo1m8a99g9bbdh3kg1oqn4ac6l.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDV-AtxWqfUgZMfAU1mLdZukGgyM2sHY8I"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "852360113024-pj93lnuo1m8a99g9bbdh3kg1oqn4ac6l.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,8 +1,16 @@
 import { VariantId, variants } from '@bao/engine';
+import { getMessaging } from 'firebase-admin/messaging';
 
 /** Expo push tokens look like ExponentPushToken[xxxx] (or ExpoPushToken[xxxx]). */
 export const isExpoPushToken = (t: unknown): t is string =>
   typeof t === 'string' && t.length < 200 && /^Expo(nent)?PushToken\[[^\]]+\]$/.test(t);
+
+/** An FCM registration token (Android devices): long, from a small alphabet. */
+export const isFcmToken = (t: unknown): t is string =>
+  typeof t === 'string' && t.length >= 100 && t.length <= 4096 && /^[A-Za-z0-9_:-]+$/.test(t);
+
+/** A token the server can send to: Expo (iOS) or FCM (Android). */
+export const isPushToken = (t: unknown): t is string => isExpoPushToken(t) || isFcmToken(t);
 
 /** Keep the newest few tokens per user (one per device). */
 export const MAX_TOKENS = 5;
@@ -52,12 +60,18 @@ export function challengeDeclinedMessage(tokens: string[], name: string | undefi
 }
 
 /**
- * Best-effort send through Expo's push service. Never throws: a failed
- * notification must not fail the move that triggered it.
+ * Best-effort send: Expo tokens through Expo's push service, FCM tokens straight to Firebase
+ * Cloud Messaging. Never throws: a failed notification must not fail the move that triggered it.
  */
 export async function sendPush(message: PushMessage | null): Promise<void> {
   if (!message || message.to.length === 0) return;
   if (process.env.FUNCTIONS_EMULATOR === 'true') return; // no real pushes from local emulators
+  const expo = message.to.filter(isExpoPushToken);
+  const fcm = message.to.filter((t) => !isExpoPushToken(t) && isFcmToken(t));
+  await Promise.all([expo.length ? sendExpo({ ...message, to: expo }) : null, fcm.length ? sendFcm(fcm, message) : null]);
+}
+
+async function sendExpo(message: PushMessage): Promise<void> {
   try {
     const res = await fetch('https://exp.host/--/api/v2/push/send', {
       method: 'POST',
@@ -67,6 +81,34 @@ export async function sendPush(message: PushMessage | null): Promise<void> {
     if (!res.ok) console.warn('push failed', res.status, await res.text());
   } catch (e) {
     console.warn('push failed', e);
+  }
+}
+
+/**
+ * The FCM message for Android, in the shape expo-notifications reads: a high-priority data
+ * message with title, message and the data as JSON in `body`. The app's notification service
+ * shows it (in the background too, even when the app was closed) and a tap opens `url`.
+ */
+export function fcmPayload(tokens: string[], message: PushMessage) {
+  return {
+    tokens,
+    data: {
+      title: message.title,
+      message: message.body,
+      body: JSON.stringify(message.data),
+      channelId: 'default',
+      sound: 'default',
+    },
+    android: { priority: 'high' as const, ttl: 3_600_000 },
+  };
+}
+
+async function sendFcm(tokens: string[], message: PushMessage): Promise<void> {
+  try {
+    const res = await getMessaging().sendEachForMulticast(fcmPayload(tokens, message));
+    if (res.failureCount) console.warn('fcm push failed for', res.failureCount, 'of', tokens.length);
+  } catch (e) {
+    console.warn('fcm push failed', e);
   }
 }
 
