@@ -8,6 +8,7 @@ import { useT } from '@/i18n';
 import { useMonetize } from '@/monetize/context';
 import { track } from '@/monitoring/analytics';
 import { addFriend, errorText } from '@/online/api';
+import { useOpenGame } from '@/online/notifications';
 import { useChat } from '@/online/useChat';
 import { useOnlineGame } from '@/online/useOnlineGame';
 import { fonts, useTheme } from '@/theme';
@@ -19,6 +20,8 @@ export default function OnlineGameScreen() {
   const tr = useT();
   const { gameId } = useLocalSearchParams<{ gameId: string }>();
   const g = useOnlineGame(gameId);
+  // On this board, its own "your turn" notifications would only repeat what's in front of the player.
+  useOpenGame(gameId);
   const chat = useChat(gameId, g.uid);
   const [friendNote, setFriendNote] = useState<string | null>(null);
   const { afterGame } = useMonetize();
