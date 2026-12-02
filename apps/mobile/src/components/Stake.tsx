@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 import { useT } from '@/i18n';
 import { percent } from '@/game/settingsText';
+import { AdCoinsButton } from '@/monetize/AdCoins';
 import { useAccount } from '@/online/account';
 import { fonts, useTheme } from '@/theme';
 import { Btn } from '@/ui/Btn';
@@ -63,6 +64,8 @@ export function StakeNote({ stake, onChange, disabled }: { stake: number; onChan
         </View>
         {short && <Btn tone="green" size="sm" label={tr('online.getCoins')} onPress={() => router.push('/shop')} />}
       </View>
+      {/* Short of coins: an ad tops them up right here, without leaving the table. */}
+      {short && <AdCoinsButton look="row" />}
       <Text style={[styles.cut, { color: t.muted }]}>{tr('online.cut', { cut: percent(settings.rake) })}</Text>
     </View>
   );

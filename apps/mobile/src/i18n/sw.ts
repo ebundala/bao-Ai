@@ -275,6 +275,8 @@ export const sw: Record<StringKey, string> = {
   'shop.coinPack': 'Mfuko wa sarafu {n}',
   'shop.adClosed': 'Hakuna sarafu safari hii: tangazo lilifungwa mapema.',
   'shop.adReward': 'Sarafu +{reward}! Una {coins}. Zawadi {left} zaidi za matangazo leo.',
+  'shop.adRewardOne': 'Sarafu +{reward}! Una {coins}. Zawadi 1 zaidi ya tangazo leo.',
+  'shop.adRewardLast': 'Sarafu +{reward}! Una {coins}. Hiyo ndiyo zawadi ya mwisho ya tangazo leo.',
   'shop.refillReward': 'Umejazwa: sarafu +{reward}! Una {coins}. Rudi mezani!',
   'shop.thanksCoins': 'Asante! Sarafu {n} zinakuja.',
   'shop.nothingToRestore': 'Hakuna manunuzi ya kurejesha.',

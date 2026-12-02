@@ -10,6 +10,7 @@ import { useStake } from '@/components/Stake';
 import { boardDimensions } from '@/game/boardLayout';
 import { VARIANTS, variantBlurb, variantOrigin } from '@/game/variants';
 import { StringKey, useT } from '@/i18n';
+import { AdCoinsButton } from '@/monetize/AdCoins';
 import { useAccount } from '@/online/account';
 import { fonts, useTheme } from '@/theme';
 import { Backdrop, Btn, drop, Icon, IconName, Label, textDrop } from '@/ui';
@@ -187,6 +188,8 @@ export default function Home() {
               {name || tr('home.profile')}
             </Text>
           </Pressable>
+          {/* Free coins for an ad, right where the coins are (shown while ads are ready and rewards left). */}
+          <AdCoinsButton look="chip" />
           {online && (
             <Pressable
               accessibilityRole="link"

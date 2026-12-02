@@ -113,7 +113,8 @@ export function MonetizeProvider({ children }: { children: ReactNode }) {
     const { coins, reward, refill = false, left, refillsLeft } = await claimAdReward({});
     // A broke player's ad is a refill (shown as such); otherwise a regular reward.
     track('ad reward', { reward, refill, left, refillsLeft });
-    return refill ? t('shop.refillReward', { reward, coins }) : t('shop.adReward', { reward, coins, left });
+    if (refill) return t('shop.refillReward', { reward, coins });
+    return t(left === 1 ? 'shop.adRewardOne' : left === 0 ? 'shop.adRewardLast' : 'shop.adReward', { reward, coins, left });
   }, []);
 
   const buyCoins = useCallback(async (item: StoreItem) => {

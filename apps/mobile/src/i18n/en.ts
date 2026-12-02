@@ -279,6 +279,8 @@ export const en = {
   'shop.coinPack': 'Bag of {n} coins',
   'shop.adClosed': 'No coins this time: the ad was closed early.',
   'shop.adReward': '+{reward} coins! You have {coins}. {left} more ad rewards today.',
+  'shop.adRewardOne': '+{reward} coins! You have {coins}. 1 more ad reward today.',
+  'shop.adRewardLast': '+{reward} coins! You have {coins}. That was today’s last ad reward.',
   'shop.refillReward': 'Refill: +{reward} coins! You have {coins}. Back to the tables!',
   'shop.thanksCoins': 'Thanks! {n} coins are on their way.',
   'shop.nothingToRestore': 'No purchases to restore.',
