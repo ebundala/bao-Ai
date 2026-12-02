@@ -90,3 +90,6 @@ DerivedData/
 # Cloud Functions secrets and per-project env files
 functions/.env*
 functions/.secret.local
+
+# RevenueCat admin key for setup scripts (local only)
+.revenuecat-*

@@ -9,7 +9,6 @@ import {
   GameSettings,
   minStake,
   isProActive,
-  PRO_ENTITLEMENT,
   PRO_LIFETIME,
   OnlineGame,
   Player,
@@ -146,18 +145,17 @@ export function settleExpiredPro(wallet: Wallet, now: number): Wallet {
 }
 
 /**
- * Reads the bao_pro entitlement from RevenueCat's REST API subscriber response
- * (GET /v1/subscribers/{app_user_id}). Returns when Pro ends: PRO_LIFETIME for a
- * lifetime purchase (expires_date null), the expiry for subscriptions, null if
- * the player never had Pro.
+ * Reads when Pro ends from RevenueCat's v2 API list of a customer's active entitlements
+ * (GET /v2/projects/{project}/customers/{id}/active_entitlements), given the id of the
+ * bao_pro entitlement. Returns PRO_LIFETIME for a lifetime purchase (expires_at null), the
+ * expiry for subscriptions, and null if Pro isn't active.
  */
-export function proUntilFromSubscriber(body: unknown): number | null {
-  const ent = (body as { subscriber?: { entitlements?: Record<string, { expires_date?: string | null }> } })
-    ?.subscriber?.entitlements?.[PRO_ENTITLEMENT];
+export function proUntilFromEntitlements(body: unknown, proEntitlementId: string): number | null {
+  const items = (body as { items?: { entitlement_id?: string; expires_at?: number | null }[] } | null)?.items;
+  const ent = Array.isArray(items) ? items.find((i) => i?.entitlement_id === proEntitlementId) : undefined;
   if (!ent) return null;
-  if (ent.expires_date === null || ent.expires_date === undefined) return PRO_LIFETIME;
-  const ms = Date.parse(ent.expires_date);
-  return Number.isFinite(ms) ? ms : null;
+  if (ent.expires_at === null || ent.expires_at === undefined) return PRO_LIFETIME;
+  return Number.isFinite(ent.expires_at) ? ent.expires_at : null;
 }
 
 /** Ad rewards left today: regular ones, and refills (offered only when broke). */

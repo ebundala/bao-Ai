@@ -13,7 +13,7 @@ import {
   eloDelta,
   equipTheme,
   settleGame,
-  proUntilFromSubscriber,
+  proUntilFromEntitlements,
   settleExpiredPro,
   takeStake,
   validateName,
@@ -260,16 +260,16 @@ describe('store events', () => {
 });
 
 describe('bao pro', () => {
-  const sub = (entitlements: object) => ({ subscriber: { entitlements } });
+  const PRO = 'entl_pro';
+  const list = (...items: object[]) => ({ object: 'list', items, next_page: null });
 
   it('reads lifetime, subscription and missing entitlements from RevenueCat', () => {
-    expect(proUntilFromSubscriber(sub({ bao_pro: { expires_date: null } }))).toBe(PRO_LIFETIME);
-    expect(proUntilFromSubscriber(sub({ bao_pro: { expires_date: '2027-01-01T00:00:00Z' } }))).toBe(
-      Date.parse('2027-01-01T00:00:00Z'),
-    );
-    expect(proUntilFromSubscriber(sub({ other: { expires_date: null } }))).toBeNull();
-    expect(proUntilFromSubscriber({})).toBeNull();
-    expect(proUntilFromSubscriber(null)).toBeNull();
+    expect(proUntilFromEntitlements(list({ entitlement_id: PRO, expires_at: null }), PRO)).toBe(PRO_LIFETIME);
+    expect(proUntilFromEntitlements(list({ entitlement_id: PRO, expires_at: 1798761600000 }), PRO)).toBe(1798761600000);
+    expect(proUntilFromEntitlements(list({ entitlement_id: 'entl_other', expires_at: null }), PRO)).toBeNull();
+    expect(proUntilFromEntitlements(list(), PRO)).toBeNull();
+    expect(proUntilFromEntitlements({}, PRO)).toBeNull();
+    expect(proUntilFromEntitlements(null, PRO)).toBeNull();
   });
 
   it('gives the Pro board while active (not coin boards), and falls back to classic after it lapses', () => {

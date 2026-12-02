@@ -31,6 +31,7 @@ import {
   checkBoards,
   DEFAULT_BOARDS,
   parseBoards,
+  PRO_ENTITLEMENT,
   SHOP_CONFIG,
   Friend,
   League,
@@ -54,7 +55,7 @@ import {
   adRewardsLeft,
   claimAdReward as claimAdRewardLogic,
   coinsForEvent,
-  proUntilFromSubscriber,
+  proUntilFromEntitlements,
   PurchaseEvent,
   settleExpiredPro,
   takeStake,
@@ -873,8 +874,39 @@ export const revenuecatWebhook = onRequest({ region: REGION, secrets: [revenueca
   res.status(200).send('ok');
 });
 
-/** RevenueCat secret API key (server only): lets us check Pro status ourselves. */
+/** RevenueCat v2 secret API key (server only): lets us check Pro status ourselves. */
 const revenuecatSecretKey = defineSecret('REVENUECAT_SECRET_API_KEY');
+
+const REVENUECAT_API = 'https://api.revenuecat.com/v2';
+
+async function revenuecatGet(key: string, path: string): Promise<Response> {
+  return fetch(`${REVENUECAT_API}${path}`, { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' } });
+}
+
+/**
+ * The RevenueCat project and the id of its bao_pro entitlement. A v2 secret key belongs to
+ * one project, so both are looked up with the key itself, once per server instance.
+ */
+let revenuecatIds: Promise<{ project: string; pro: string }> | null = null;
+function revenuecatProject(key: string) {
+  revenuecatIds ??= (async () => {
+    const projects = await revenuecatGet(key, '/projects');
+    if (!projects.ok) throw new HttpsError('unavailable', `RevenueCat returned ${projects.status}`);
+    const items = ((await projects.json()) as { items?: { id: string }[] }).items ?? [];
+    if (items.length !== 1) throw new HttpsError('failed-precondition', 'The RevenueCat key must belong to exactly one project');
+    const project = items[0]!.id;
+    const ents = await revenuecatGet(key, `/projects/${project}/entitlements?limit=100`);
+    if (!ents.ok) throw new HttpsError('unavailable', `RevenueCat returned ${ents.status}`);
+    const list = ((await ents.json()) as { items?: { id: string; lookup_key: string }[] }).items ?? [];
+    const pro = list.find((e) => e.lookup_key === PRO_ENTITLEMENT)?.id;
+    if (!pro) throw new HttpsError('failed-precondition', `RevenueCat has no “${PRO_ENTITLEMENT}” entitlement`);
+    return { project, pro };
+  })().catch((e) => {
+    revenuecatIds = null; // try again on the next call
+    throw e;
+  });
+  return revenuecatIds;
+}
 
 /**
  * Re-checks the player's bao_pro entitlement with RevenueCat and stores when it
@@ -887,11 +919,11 @@ export const refreshPro = onCall({ region: REGION, secrets: [revenuecatSecretKey
     const key = revenuecatSecretKey.value();
     // RevenueCat secret keys start with sk_; anything else (e.g. a deploy placeholder) means not set up.
     if (!key?.startsWith('sk_')) throw new HttpsError('failed-precondition', 'Bao Pro isn’t set up on the server yet');
-    const res = await fetch(`https://api.revenuecat.com/v1/subscribers/${encodeURIComponent(uid)}`, {
-      headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
-    });
-    if (!res.ok) throw new HttpsError('unavailable', `RevenueCat returned ${res.status}`);
-    const proUntil = proUntilFromSubscriber(await res.json());
+    const { project, pro } = await revenuecatProject(key);
+    const res = await revenuecatGet(key, `/projects/${project}/customers/${encodeURIComponent(uid)}/active_entitlements`);
+    // 404: RevenueCat has never seen this player, so they have no Pro.
+    if (!res.ok && res.status !== 404) throw new HttpsError('unavailable', `RevenueCat returned ${res.status}`);
+    const proUntil = res.ok ? proUntilFromEntitlements(await res.json(), pro) : null;
     return db.runTransaction(async (tx) => {
       const wallet = settleExpiredPro({ ...(await readWallet(tx, uid)), proUntil }, Date.now());
       tx.set(walletRef(uid), wallet);
